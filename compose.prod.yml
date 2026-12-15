@@ -1,0 +1,139 @@
+# Production stack: Caddy (HTTPS) -> app -> Postgres. Steps in docs/deploy.md.
+#
+# Values come from .env, next to this file. Compose expands "$" in it, so a value that
+# contains "$" (such as a password hash) must be in single quotes.
+
+# Not "rastro": that is the development project, with its own database volume.
+name: rastro-prod
+
+x-service: &service
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "5"
+
+x-rastro: &rastro
+  <<: *service
+  image: rastro:${RASTRO_TAG:-latest}
+  build: .
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp
+  env_file:
+    - ${RASTRO_ENV_FILE:-.env}
+  networks: [backend, web]
+
+x-rastro-env: &rastro-env
+  POSTGRES_HOST: db
+  POSTGRES_PORT: "5432"
+  READONLY_PASSWORD: ${READONLY_PASSWORD:?set READONLY_PASSWORD in .env}
+  APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+  # Empty keeps local models off. With the local-llm profile: http://ollama:11434/v1
+  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+  RASTRO_AUTH_DISABLED: "false"
+  RASTRO_TRUST_PROXY: "true"
+  RASTRO_JSONL_LOG: "false"
+
+services:
+  db:
+    <<: *service
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rastro}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-rastro}
+    # No ports: only containers on the backend network reach the database.
+    networks: [backend]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # What the entrypoint needs to own the data directory and drop to the postgres user.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    shm_size: 128m
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  app:
+    <<: *rastro
+    environment:
+      <<: *rastro-env
+      # Settings requires it, but the app only connects as the read-only and app roles.
+      # The owner's password goes to the admin service alone.
+      POSTGRES_PASSWORD: not-available-in-this-container
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 1g
+    pids_limit: 256
+
+  # One-shot commands that need the database owner:
+  #   docker compose -f compose.prod.yml run --rm admin grants
+  admin:
+    <<: *rastro
+    profiles: [admin]
+    restart: "no"
+    entrypoint: [rastro]
+    command: [--help]
+    environment:
+      <<: *rastro-env
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    healthcheck:
+      disable: true
+    volumes:
+      - ingest-data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 1g
+
+  caddy:
+    <<: *service
+    image: caddy:2
+    read_only: true
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      RASTRO_DOMAIN: ${RASTRO_DOMAIN:?set RASTRO_DOMAIN in .env}
+    ports:
+      - "${CADDY_HTTP_PORT:-80}:80"
+      - "${CADDY_HTTPS_PORT:-443}:443"
+    networks: [web]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates: losing this volume means asking Let's Encrypt for new ones.
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+    mem_limit: 256m
+
+  # Optional, for a server with enough memory or a GPU:
+  #   docker compose -f compose.prod.yml --profile local-llm up -d
+  ollama:
+    <<: *service
+    profiles: [local-llm]
+    image: ollama/ollama
+    networks: [web]
+    volumes:
+      - ollama:/root/.ollama
+
+networks:
+  # No route to the internet, so the database can neither be reached nor call out.
+  backend:
+    internal: true
+  web:
+
+volumes:
+  pgdata:
+  caddy-data:
+  caddy-config:
+  ingest-data:
+  ollama:

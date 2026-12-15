@@ -1,0 +1,42 @@
+{
+	# Nothing in this setup uses Caddy's admin API; apply changes with
+	# `docker compose up -d --force-recreate caddy`.
+	admin off
+	servers {
+		# No HTTP/3: only TCP ports are published.
+		protocols h1 h2
+	}
+}
+
+# A domain, or <ip-with-dashes>.sslip.io. Caddy gets and renews the certificate and
+# redirects HTTP to HTTPS.
+{$RASTRO_DOMAIN} {
+	encode zstd gzip
+
+	request_body {
+		max_size 1MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# Streamlit components are same-origin iframes, hence 'self' and not 'none'.
+		Content-Security-Policy "frame-ancestors 'self'"
+		X-Frame-Options "SAMEORIGIN"
+		Permissions-Policy "camera=(), geolocation=(), microphone=()"
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+		-Via
+	}
+
+	# Streamlit's internal metrics are not for visitors.
+	respond /_stcore/metrics* 404
+
+	# No trusted_proxies on purpose: Caddy then drops any X-Forwarded-For the client
+	# sends and writes the real address, which the app uses for the login lockout.
+	reverse_proxy app:8501 {
+		header_up -Forwarded
+		header_up -X-Real-IP
+	}
+}
