@@ -1,0 +1,20 @@
+# Allowlist: nothing enters the build context unless it is named here, so .env, dumps,
+# data and .git cannot end up in the image by accident.
+*
+
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!models.toml
+!src
+!sql
+!.streamlit/config.toml
+!scripts/download_federal.py
+
+# Never, even inside the directories above.
+**/.env*
+**/*.dump
+**/secrets.toml
+**/__pycache__
+**/*.py[cod]
