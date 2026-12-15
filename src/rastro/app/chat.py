@@ -140,11 +140,12 @@ def pick_model(user: User) -> ModelSpec | None:
     default = catalog.default(user.role, preferred=st.session_state.get("chosen_model"))
     if default is None:
         return None
-    ids = list(offered)
+    if st.session_state.get("model_id") not in offered:
+        st.session_state.model_id = default.id
     chosen = st.selectbox(
         "Modelo",
-        ids,
-        index=ids.index(default.id),
+        list(offered),
+        key="model_id",
         format_func=lambda model_id: offered[model_id].name,
         help="Vale para a próxima pergunta. A conversa continua a mesma.",
     )

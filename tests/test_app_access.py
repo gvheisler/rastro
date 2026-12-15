@@ -357,3 +357,46 @@ def test_questions_in_progress_count_towards_the_limits(site, monkeypatch):
         raise KeyboardInterrupt
     with access.admission(guest("1"), paid, "a") as freed:
         assert freed is None
+
+
+def test_turning_consent_on_and_right_off_is_respected(site):
+    at = site.guest(consent=False)
+    at.sidebar.toggle[0].set_value(True).run()
+    at.sidebar.toggle[0].set_value(False).run()
+    assert at.sidebar.toggle[0].value is False
+    site.completions = [sql(COUNT), say("ok")]
+    ask(at, "Quantas emendas existem?")
+    assert site.rows("select question from app.questions") == [(None,)]
+
+
+def test_the_model_can_be_changed_twice_in_a_row(site):
+    at = site.admin()
+    for index in (1, 2, 1):
+        at.sidebar.selectbox[0].select_index(index).run()
+    site.completions = [sql(COUNT), say("ok")]
+    ask(at, "Quantas emendas existem?")
+    assert site.used_models == ["cheap"]
+
+
+def test_the_login_cannot_be_turned_off_behind_a_proxy(site, monkeypatch):
+    monkeypatch.setenv("RASTRO_AUTH_DISABLED", "true")
+    monkeypatch.setenv("RASTRO_TRUST_PROXY", "true")
+    at = site.open()
+    assert len(at.chat_input) == 0 and len(at.text_input) == 2
+
+
+def test_filtering_questions_by_status_keeps_the_page_up(site):
+    from rastro.llm import LLMError
+
+    at = site.guest()
+    site.completions = [sql(COUNT), say("ok")]
+    ask(at, "Quantas emendas existem?")
+    site.completions = [LLMError("Model server returned 500: x")]
+    ask(at, "Quantos convênios existem?")
+    page = AppTest.from_function(
+        admin_page, args=("render_metrics", "admin"), default_timeout=30
+    ).run()
+    for status in ("Respondida", "Falhou"):
+        page.multiselect[0].set_value([status]).run()
+        assert not page.exception
+        assert len(page.dataframe[1].value) == 1

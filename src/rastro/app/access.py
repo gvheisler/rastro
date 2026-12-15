@@ -68,13 +68,15 @@ def require_user() -> User:
 
 def current_user() -> User | None:
     user: User | None = st.session_state.get("user")
-    if user is None and services.settings().rastro_auth_disabled:
+    settings = services.settings()
+    # Behind a proxy the app is on the internet: never open it there, whatever .env says.
+    if user is None and settings.rastro_auth_disabled and not settings.rastro_trust_proxy:
         user = User("local", "admin", consent=True)
         st.session_state.user = user
     if user is None:
         return None
     now = time.time()
-    idle_limit = services.settings().rastro_session_idle_min * 60
+    idle_limit = settings.rastro_session_idle_min * 60
     if user.session_id and now - user.last_active > idle_limit:
         leave(event="timeout")
         st.session_state.login_notice = "Sua sessão expirou. Entre de novo."
@@ -165,10 +167,23 @@ def set_consent(user: User, consent: bool) -> bool:
 
 def render_account(user: User) -> None:
     st.markdown("### Sua sessão")
-    keep = st.toggle("Salvar o texto das minhas perguntas", value=bool(user.consent))
-    if keep != user.consent and not set_consent(user, keep):
+    # The state is dropped when another page opens, so it is seeded from the real choice.
+    st.session_state.setdefault("keep_texts", bool(user.consent))
+    st.toggle(
+        "Salvar o texto das minhas perguntas",
+        key="keep_texts",
+        on_change=_change_consent,
+        args=(user,),
+    )
+    if st.session_state.pop("consent_failed", False):
         st.error("Não consegui registrar sua escolha.")
     st.button(f"Sair ({user.username})", icon=":material/logout:", on_click=leave, width="stretch")
+
+
+def _change_consent(user: User) -> None:
+    if not set_consent(user, st.session_state.keep_texts):
+        st.session_state.keep_texts = bool(user.consent)
+        st.session_state.consent_failed = True
 
 
 def visitor() -> tuple[str | None, str | None]:

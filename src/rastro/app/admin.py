@@ -228,7 +228,7 @@ def local_times(frame: pd.DataFrame, *columns: str) -> pd.DataFrame:
 
 
 def show_table(frame: pd.DataFrame, columns: dict[str, Any], filename: str) -> None:
-    texts = [c for c in frame if frame[c].dropna().map(type).eq(str).all()]
+    texts = [c for c in frame if pd.api.types.is_string_dtype(frame[c])]
     st.dataframe(
         frame.fillna(dict.fromkeys(texts, "")),
         hide_index=True,
