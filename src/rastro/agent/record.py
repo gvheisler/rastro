@@ -57,6 +57,8 @@ class JsonlRecorder:
         self.path = path
 
     def record(self, answer: Answer, context: AskContext) -> int | None:
+        from rastro.store.recorder import stored_error
+
         keep = context.consent
         record = {
             "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -74,14 +76,14 @@ class JsonlRecorder:
             "steps": answer.steps,
             "guard_blocks": answer.guard_blocks,
             "filter_blocks": answer.filter_blocks,
-            "unrequested_filters": list(answer.unrequested_filters),
-            "assumptions": list(answer.assumptions),
+            "unrequested_filters": list(answer.unrequested_filters) if keep else None,
+            "assumptions": list(answer.assumptions) if keep else None,
             "sql_errors": answer.sql_errors,
             "input_tokens": answer.input_tokens,
             "output_tokens": answer.output_tokens,
             "cached_input_tokens": answer.cached_input_tokens,
             "cost_usd": answer.cost_usd,
-            "error": answer.error,
+            "error": stored_error(answer.error, keep),
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as f:

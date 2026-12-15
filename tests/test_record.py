@@ -3,7 +3,7 @@ import json
 import pytest
 
 from rastro.agent.record import AskContext, JsonlRecorder, MultiRecorder
-from rastro.agent.run import Agent
+from rastro.agent.run import Agent, Answer
 from rastro.llm import ModelSpec
 from support import ScriptedLLM, say, sql
 
@@ -70,3 +70,19 @@ def test_an_aborted_run_is_still_recorded_with_what_it_spent(readonly):
     assert kept.answers[0].status == "failed"
     assert kept.answers[0].error == "aborted: Abort"
     assert len(kept.answers[0].calls) == 1
+
+
+def test_the_file_log_keeps_no_trace_of_the_text_without_consent(tmp_path):
+    path = tmp_path / "agent.jsonl"
+    answer = Answer(
+        "Segredo do Fulano?",
+        "failed",
+        "texto",
+        unrequested_filters=("autor = 'FULANO'",),
+        assumptions=("Fulano",),
+        error="Model server returned 400: Segredo do Fulano?",
+    )
+    JsonlRecorder(path).record(answer, AskContext(consent=False))
+    written = path.read_text(encoding="utf-8")
+    assert "fulano" not in written.lower()
+    assert "Model server returned 400" in written
