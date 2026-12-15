@@ -17,6 +17,14 @@
     padding-top: 4rem;
 }
 
+/* Admin pages hold wide tables; the login is a narrow column */
+[data-testid="stMainBlockContainer"]:has(.st-key-admin) {
+    max-width: 76rem;
+}
+[data-testid="stMainBlockContainer"]:has(.st-key-access) {
+    max-width: 30rem;
+}
+
 /* Masthead: the name, a short trail under it, and the scope */
 .st-key-masthead h1 {
     padding: 0;

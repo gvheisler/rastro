@@ -1,18 +1,31 @@
 from pathlib import Path
 
 import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from rastro.agent.run import Agent
+from rastro.app import services
 from rastro.llm import LLMError
 from support import ScriptedLLM, call, say, sql
 
 APP = Path(__file__).parents[1] / "src" / "rastro" / "app" / "streamlit_app.py"
 
 
+@pytest.fixture(autouse=True)
+def _fresh_services():
+    """The app caches settings and stores for the whole process."""
+    st.cache_resource.clear()
+    yield
+    st.cache_resource.clear()
+
+
 def open_app(monkeypatch, readonly, *completions) -> AppTest:
+    """The app as in local development: no login, no metrics store."""
     llm = ScriptedLLM(*completions)
-    monkeypatch.setattr("rastro.agent.run.build_agent", lambda: Agent(llm, readonly))
+    monkeypatch.setenv("RASTRO_AUTH_DISABLED", "true")
+    monkeypatch.setattr(services, "llm_for", lambda spec: llm)
+    monkeypatch.setattr(services, "new_agent", lambda llm: Agent(llm, readonly))
     return AppTest.from_file(str(APP), default_timeout=30).run()
 
 

@@ -1,0 +1,209 @@
+"""Who may use the app: login, idle timeout, the consent notice and the usage limits."""
+
+import logging
+import time
+from dataclasses import dataclass
+
+import streamlit as st
+
+from rastro.app import services
+from rastro.llm import ModelSpec
+from rastro.llm.catalog import Role
+
+log = logging.getLogger(__name__)
+TOUCH_EVERY_S = 60
+
+LOGIN_ERROR = {
+    "invalid": "Usuário ou senha incorretos.",
+    "locked": "Muitas tentativas. Espere alguns minutos e tente de novo.",
+    "unavailable": "O login está fora do ar. Tente de novo em instantes.",
+}
+CONSENT_TEXT = """
+Este é um projeto de portfólio em teste. Para acompanhar o uso, o sistema registra, de todos:
+
+- data e hora de acesso, endereço IP e navegador;
+- números de cada pergunta: modelo usado, tempo, tokens, custo e se deu certo.
+
+**Com a sua autorização**, também ficam salvos o texto das suas perguntas, as respostas e o SQL
+gerado. Eles servem para encontrar erros e melhorar o agente. Só o administrador tem acesso.
+
+Salvando ou não, a pergunta é enviada ao provedor do modelo escolhido (OpenAI, Anthropic,
+OpenRouter ou outro) para ser respondida. Não escreva dados pessoais.
+"""
+
+
+@dataclass
+class User:
+    username: str
+    role: Role
+    session_id: str | None = None
+    ip: str | None = None
+    # None until the consent notice is answered.
+    consent: bool | None = None
+    last_active: float = 0.0
+    last_touch: float = 0.0
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == "admin"
+
+
+def require_user() -> User:
+    """The logged-in user; otherwise draws the login or the notice and stops the page."""
+    user = current_user()
+    if user is None:
+        render_login()
+        st.stop()
+    if user.consent is None:
+        render_consent(user)
+        st.stop()
+    return user
+
+
+def current_user() -> User | None:
+    user: User | None = st.session_state.get("user")
+    if user is None and services.settings().rastro_auth_disabled:
+        user = User("local", "admin", consent=True)
+        st.session_state.user = user
+    if user is None:
+        return None
+    now = time.time()
+    idle_limit = services.settings().rastro_session_idle_min * 60
+    if user.session_id and now - user.last_active > idle_limit:
+        leave(event="timeout")
+        st.session_state.login_notice = "Sua sessão expirou. Entre de novo."
+        return None
+    user.last_active = now
+    if user.session_id and now - user.last_touch > TOUCH_EVERY_S:
+        user.last_touch = now
+        _quietly("touch", user.session_id)
+    return user
+
+
+def leave(event: str = "logout") -> None:
+    """End the session and forget everything it had, conversation included."""
+    user: User | None = st.session_state.get("user")
+    if user and user.session_id:
+        _quietly("end", user.session_id, event)
+    st.session_state.clear()
+
+
+def render_login() -> None:
+    login = services.authenticator()
+    with st.container(key="access"):
+        st.title("Rastro", anchor=False)
+        if login is None:
+            st.error(
+                "O acesso ainda não foi configurado neste servidor. Defina APP_DB_PASSWORD e a "
+                "senha de pelo menos uma conta (ver .env.example)."
+            )
+            return
+        st.caption("Perguntas em português sobre emendas parlamentares para Santa Catarina.")
+        notice = st.session_state.pop("login_notice", None)
+        if notice:
+            st.info(notice)
+        with st.form("login"):
+            username = st.text_input("Usuário", max_chars=64, autocomplete="username")
+            password = st.text_input(
+                "Senha", type="password", max_chars=256, autocomplete="current-password"
+            )
+            sent = st.form_submit_button("Entrar", type="primary", width="stretch")
+        if not sent:
+            return
+        ip, agent = visitor()
+        result = login.login(username, password, ip, agent)
+        if result.status != "ok" or result.account is None:
+            st.error(LOGIN_ERROR.get(result.status, LOGIN_ERROR["unavailable"]))
+            return
+    now = time.time()
+    st.session_state.user = User(
+        result.account.username,
+        result.account.role,
+        result.session_id,
+        ip,
+        last_active=now,
+        last_touch=now,
+    )
+    st.rerun()
+
+
+def render_consent(user: User) -> None:
+    with st.container(key="access"):
+        st.title("Antes de começar", anchor=False)
+        st.markdown(CONSENT_TEXT)
+        if st.button("Concordo em salvar minhas perguntas", type="primary", width="stretch"):
+            _answer_consent(user, True)
+        if st.button("Usar sem salvar", width="stretch"):
+            _answer_consent(user, False)
+
+
+def _answer_consent(user: User, consent: bool) -> None:
+    if set_consent(user, consent):
+        st.rerun()
+    st.error("Não consegui registrar sua escolha. Tente de novo em instantes.")
+
+
+def set_consent(user: User, consent: bool) -> bool:
+    """Store the choice first: without a record of the "yes", texts are not kept."""
+    sessions = services.store()
+    if user.session_id and sessions:
+        try:
+            sessions.set_consent(user.session_id, consent)
+        except Exception:
+            log.warning("could not store the consent", exc_info=True)
+            if consent:
+                return False
+    user.consent = consent
+    return True
+
+
+def visitor() -> tuple[str | None, str | None]:
+    """The visitor's address and browser, for the access log and the lockout."""
+    return client_ip(), st.context.headers.get("User-Agent")
+
+
+def client_ip() -> str | None:
+    """The browser's address. Behind our proxy it is the last X-Forwarded-For entry, the one
+    the proxy itself wrote; the earlier ones are whatever the client sent."""
+    if services.settings().rastro_trust_proxy:
+        forwarded = ",".join(st.context.headers.get_all("X-Forwarded-For"))
+        if last := forwarded.rsplit(",", 1)[-1].strip():
+            return last
+    return st.context.ip_address
+
+
+def limit_message(user: User, spec: ModelSpec, question: str) -> str | None:
+    """Why this question cannot be asked now, or None. Fails closed for logged-in users."""
+    settings = services.settings()
+    if len(question) > settings.rastro_max_question_chars:
+        return f"A pergunta passa de {settings.rastro_max_question_chars} caracteres."
+    sessions = services.store()
+    if user.session_id is None or sessions is None:
+        return None
+    try:
+        if (
+            not user.is_admin
+            and sessions.questions_today(user.username, user.ip)
+            >= settings.rastro_user_daily_questions
+        ):
+            return "Você chegou ao limite de perguntas de hoje. Volte amanhã."
+        if not is_free(spec) and sessions.spent_today() >= settings.rastro_daily_budget_usd:
+            return "O limite de gasto do dia com modelos pagos foi atingido. Volte amanhã."
+    except Exception:
+        log.warning("could not check the limits", exc_info=True)
+        return "Não consegui verificar o limite de uso. Tente de novo em instantes."
+    return None
+
+
+def is_free(spec: ModelSpec) -> bool:
+    return spec.price_in == 0 and spec.price_out == 0
+
+
+def _quietly(method: str, *args: object) -> None:
+    sessions = services.store()
+    if sessions is None:
+        return
+    try:
+        getattr(sessions, method)(*args)
+    except Exception:
+        log.warning("session store: %s failed", method, exc_info=True)

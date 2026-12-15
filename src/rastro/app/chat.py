@@ -1,12 +1,21 @@
+"""The chat page: model picker, conversation, live steps and the answers."""
+
+import logging
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import psycopg
 import streamlit as st
 
-from rastro.agent.run import Answer, Step, StepKind, build_agent
+from rastro.agent.record import AskContext
+from rastro.agent.run import Answer, Step, StepKind
+from rastro.app import services
+from rastro.app.access import User, is_free, leave, limit_message, set_consent
+from rastro.llm import LLMError, ModelSpec
+from rastro.redact import redact
+
+log = logging.getLogger(__name__)
 
 EXAMPLES = [
     "Quanto foi pago em emendas para Santa Catarina em cada ano?",
@@ -16,8 +25,7 @@ EXAMPLES = [
     "Quanto Joinville recebeu em transferências especiais em 2025?",
     "Quanto foi gasto em emendas desde 2020?",
 ]
-CONTEXT_TURNS = 3
-STYLE = Path(__file__).with_name("style.css").read_text(encoding="utf-8")
+UNAVAILABLE = "Não consegui responder agora. Tente de novo ou escolha outro modelo."
 
 STEP_TEXT: dict[StepKind, tuple[str, str]] = {
     "understand": ("psychology", "Entendendo a pergunta e os dados"),
@@ -42,28 +50,32 @@ FINAL_LABEL = {
 }
 
 
-def main() -> None:
-    st.set_page_config(page_title="Rastro", page_icon=":material/travel_explore:")
+def render(user: User) -> None:
     if "answers" not in st.session_state:
         st.session_state.answers = []
     answers: list[Answer] = st.session_state.answers
 
-    question = st.chat_input("Pergunte sobre as emendas")
+    question = st.chat_input(
+        "Pergunte sobre as emendas", max_chars=services.settings().rastro_max_question_chars
+    )
     question = question or st.session_state.pop("pending", None)
     question = question.strip() if question else None
 
+    # Before the conversation: a new question is answered with the model picked here.
+    spec = render_sidebar(user, has_conversation=bool(answers or question))
     render_masthead(compact=bool(answers or question))
+    if spec is None:
+        st.error("Nenhum modelo está disponível neste servidor.")
+        return
     if not answers and not question:
         render_examples()
     for number, answer in enumerate(answers):
         with st.chat_message("user"):
             st.markdown(answer.question)
         with st.chat_message("assistant"):
-            render_answer(answer, number)
+            render_answer(answer, number, user)
     if question:
-        ask(question)
-    render_sidebar(bool(answers))
-    st.html(f"<style>{STYLE}</style>")
+        ask(question, user, spec)
 
 
 def choose(question: str) -> None:
@@ -98,10 +110,11 @@ def render_examples() -> None:
             )
 
 
-def render_sidebar(has_conversation: bool) -> None:
+def render_sidebar(user: User, *, has_conversation: bool) -> ModelSpec | None:
     with st.sidebar:
         if has_conversation:
             st.button("Nova conversa", icon=":material/add:", on_click=reset, width="stretch")
+        spec = pick_model(user)
         st.markdown("### Como funciona")
         st.markdown(
             "Sua pergunta vira uma consulta SQL somente leitura sobre dados públicos de emendas "
@@ -115,6 +128,39 @@ def render_sidebar(has_conversation: bool) -> None:
             "órgão público. Os números vêm do Portal da Transparência e do Transferegov e não "
             "implicam juízo sobre pessoas, empresas ou parlamentares."
         )
+        if user.session_id:
+            render_account(user)
+    return spec
+
+
+def pick_model(user: User) -> ModelSpec | None:
+    """The model for the next question, among those this user may use."""
+    catalog = services.catalog()
+    offered = {spec.id: spec for spec in catalog.for_role(user.role)}
+    default = catalog.default(user.role, preferred=st.session_state.get("chosen_model"))
+    if default is None:
+        return None
+    ids = list(offered)
+    chosen = st.selectbox(
+        "Modelo",
+        ids,
+        index=ids.index(default.id),
+        format_func=lambda model_id: offered[model_id].name,
+        help="Vale para a próxima pergunta. A conversa continua a mesma.",
+    )
+    # Kept apart from the widget, whose state is dropped when another page is opened.
+    st.session_state.chosen_model = chosen
+    spec = offered[chosen]
+    st.caption(spec.price_text() + (" (entrada / saída)" if not is_free(spec) else ""))
+    return spec
+
+
+def render_account(user: User) -> None:
+    st.markdown("### Sua sessão")
+    keep = st.toggle("Salvar o texto das minhas perguntas", value=bool(user.consent))
+    if keep != user.consent and not set_consent(user, keep):
+        st.error("Não consegui registrar sua escolha.")
+    st.button(f"Sair ({user.username})", icon=":material/logout:", on_click=leave, width="stretch")
 
 
 class LiveTrace:
@@ -175,38 +221,81 @@ def trace_markdown(steps: list[Step], *, running: bool) -> str:
     return "\n\n".join(lines)
 
 
-def ask(question: str) -> None:
+def ask(question: str, user: User, spec: ModelSpec) -> None:
     with st.chat_message("user"):
         st.markdown(question)
     with st.chat_message("assistant"):
+        blocked = limit_message(user, spec, question)
+        if blocked:
+            st.warning(blocked)
+            return
         live = LiveTrace()
+        turns = services.settings().agent_context_turns
+        history = [a for a in st.session_state.answers if a.status == "answered"]
+        context = AskContext(
+            source="ui",
+            username=user.username,
+            role=user.role,
+            session_id=user.session_id,
+            consent=bool(user.consent),
+        )
         try:
+            llm = services.llm_for(spec)
             if "agent" not in st.session_state:
-                st.session_state.agent = build_agent()
-            history = [a for a in st.session_state.answers if a.status == "answered"]
+                st.session_state.agent = services.new_agent(llm)
             answer = st.session_state.agent.ask(
-                question, history[-CONTEXT_TURNS:], on_step=live.show
+                question,
+                history[-turns:] if turns > 0 else [],
+                on_step=live.show,
+                llm=llm,
+                context=context,
             )
-        except psycopg.OperationalError as error:
-            st.error(f"Não consegui conectar ao banco. Rode `make up`. ({error})")
+        except (psycopg.Error, LLMError) as error:
+            log.warning("could not answer", exc_info=True)
+            # A dropped connection does not come back: the next question opens another.
+            st.session_state.pop("agent", None)
+            st.error(error_text(UNAVAILABLE, str(error), user))
             return
         live.finish(answer)
-        render_body(answer, len(st.session_state.answers))
+        render_body(answer, len(st.session_state.answers), user)
     st.session_state.answers.append(answer)
 
 
-def render_answer(answer: Answer, number: int) -> None:
+def error_text(text: str, detail: str | None, user: User) -> str:
+    """Technical details only for the admin, and never with anything that looks like a key."""
+    return f"{text} ({redact(detail)})" if user.is_admin and detail else text
+
+
+def render_answer(answer: Answer, number: int, user: User) -> None:
     if answer.trace:
         with st.status(
             final_label(answer), state="error" if answer.error else "complete", expanded=False
         ):
             st.markdown(trace_markdown(list(answer.trace), running=False))
-    render_body(answer, number)
+    render_body(answer, number, user)
 
 
-def render_body(answer: Answer, number: int) -> None:
+def render_feedback(answer: Answer) -> None:
+    if answer.record_id is None or services.store() is None:
+        return
+    key = f"feedback{answer.record_id}"
+    st.feedback("thumbs", key=key, on_change=save_feedback, args=(answer.record_id, key))
+
+
+def save_feedback(record_id: int, key: str) -> None:
+    rating, sessions = st.session_state.get(key), services.store()
+    if rating is None or sessions is None:
+        return
+    try:
+        sessions.add_feedback(record_id, rating)
+    except Exception:
+        log.warning("could not store the feedback", exc_info=True)
+
+
+def render_body(answer: Answer, number: int, user: User) -> None:
     if answer.error:
-        st.error(f"{answer.text} ({answer.error})")
+        text = answer.text if user.is_admin else UNAVAILABLE
+        st.error(error_text(text, answer.error, user))
         return
     st.markdown(answer.text)
     if answer.unverified_numbers:
@@ -226,6 +315,7 @@ def render_body(answer: Answer, number: int) -> None:
             icon=":material/lightbulb:",
         )
     if not answer.sql:
+        render_feedback(answer)
         return
 
     frame, config = table(answer)
@@ -235,6 +325,7 @@ def render_body(answer: Answer, number: int) -> None:
             st.caption(line)
     with st.expander("SQL executado"):
         st.code(answer.sql, language="sql")
+    render_feedback(answer)
 
 
 def table(answer: Answer) -> tuple[pd.DataFrame, dict[str, Any]]:
@@ -262,9 +353,12 @@ def caption_lines(answer: Answer) -> list[str]:
         lines.append("Resultado limitado às primeiras 200 linhas.")
     lines.append(
         f"Tabelas consultadas: {', '.join(answer.tables)}. "
-        f"Modelo: {answer.model}, {seconds_text(answer.latency_s)}."
+        f"Modelo: {answer.model}, {seconds_text(answer.latency_s)}{cost_text(answer)}."
     )
     return lines
 
 
-main()
+def cost_text(answer: Answer) -> str:
+    if not answer.cost_usd:
+        return ""
+    return f", cerca de US$ {answer.cost_usd:.4f}".replace(".", ",")
