@@ -38,8 +38,12 @@ check:
 model:
 	ollama create rastro-sql -f Modelfile
 
-app: up
-	uv run streamlit run src/rastro/app/streamlit_app.py
+# Only this machine can reach it, so the login is off by default. To try the login, set the
+# password hashes in .env and run: make app NO_LOGIN=false
+NO_LOGIN ?= true
+app: init-app
+	RASTRO_AUTH_DISABLED=$(NO_LOGIN) uv run streamlit run src/rastro/app/streamlit_app.py \
+		--server.address localhost
 
 psql: env
 	docker compose exec db sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
