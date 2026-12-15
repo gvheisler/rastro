@@ -1,0 +1,179 @@
+# Modelos que o app oferece, quem serve cada um e quanto custam.
+#
+# Nenhuma chave entra aqui: cada provedor diz o NOME da variável de ambiente com a chave
+# (ver .env.example), e os modelos dele só aparecem quando ela está preenchida.
+# `uv run rastro models` lista o que está disponível; `rastro models --ping` testa.
+#
+# price_in, price_out e price_cached_in: US$ por 1 milhão de tokens (entrada, saída e
+# entrada lida do cache do provedor). Preços e ids conferidos em 2026-12-15 nas páginas
+# indicadas em cada bloco; confira de novo antes de comparar custos.
+# public = true: o convidado pode escolher (RASTRO_USER_MODELS substitui essa marcação).
+# temperature ausente: o modelo, ou parte dos servidores dele, não aceita o parâmetro.
+
+[providers.ollama]
+kind = "openai"
+label = "Ollama (local)"
+base_url = "http://localhost:11434/v1"
+base_url_env = "OLLAMA_BASE_URL"
+
+[providers.openai]
+kind = "openai"
+label = "OpenAI"
+base_url = "https://api.openai.com/v1"
+api_key_env = "OPENAI_API_KEY"
+
+[providers.anthropic]
+kind = "anthropic"
+label = "Anthropic"
+api_key_env = "ANTHROPIC_API_KEY"
+
+[providers.openrouter]
+kind = "openai"
+label = "OpenRouter"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+
+# --- Local --------------------------------------------------------------------
+# Criado por `make model` a partir do Modelfile (qwen3:8b).
+
+[[models]]
+id = "qwen3-local"
+provider = "ollama"
+model = "rastro-sql"
+label = "Qwen3 8B (local)"
+price_in = 0
+price_out = 0
+temperature = 0
+extra_body = { reasoning_effort = "none" }
+public = true
+
+# --- OpenAI -------------------------------------------------------------------
+# https://developers.openai.com/api/docs/pricing
+# https://developers.openai.com/api/docs/models/gpt-6-sol (e gpt-6-luna)
+# Em /v1/chat/completions, os GPT-6 só chamam ferramentas com reasoning_effort "none".
+# Os mais novos (gpt-6.1-sol, gpt-6.1-terra) exigem a Responses API para ferramentas, e o
+# gpt-6.2-sol recusa "none"; por isso não estão aqui.
+
+[[models]]
+id = "gpt-6-sol"
+provider = "openai"
+model = "gpt-6-sol"
+label = "GPT-6 Sol"
+price_in = 2.0
+price_out = 10.0
+price_cached_in = 0.2
+extra_body = { reasoning_effort = "none" }
+
+[[models]]
+id = "gpt-6-luna"
+provider = "openai"
+model = "gpt-6-luna"
+label = "GPT-6 Luna"
+price_in = 0.1
+price_out = 0.5
+price_cached_in = 0.01
+extra_body = { reasoning_effort = "none" }
+public = true
+
+# --- Claude -------------------------------------------------------------------
+# https://platform.claude.com/docs/en/about-claude/pricing
+# https://platform.claude.com/docs/en/build-with-claude/effort
+# Estes modelos recusam temperature diferente do padrão; o controle é o effort.
+
+[[models]]
+id = "claude-opus"
+provider = "anthropic"
+model = "claude-opus-5-5"
+label = "Claude Opus 5.5"
+price_in = 4.0
+price_out = 20.0
+price_cached_in = 0.2
+effort = "medium"
+
+[[models]]
+id = "claude-sonnet"
+provider = "anthropic"
+model = "claude-sonnet-5-5"
+label = "Claude Sonnet 5.5"
+price_in = 2.0
+price_out = 10.0
+price_cached_in = 0.1
+effort = "medium"
+
+# Preço para prompts de até 100 mil tokens, bem acima do que o agente envia.
+[[models]]
+id = "claude-haiku"
+provider = "anthropic"
+model = "claude-haiku-5-5"
+label = "Claude Haiku 5.5"
+price_in = 0.1
+price_out = 0.5
+price_cached_in = 0.01
+effort = "medium"
+public = true
+
+# --- OpenRouter ---------------------------------------------------------------
+# https://openrouter.ai/api/v1/models (todos com "tools" em supported_parameters)
+# O preço varia com o servidor que atende cada chamada; o custo gravado é o que o
+# OpenRouter informa na resposta (usage.cost), e o preço daqui é só referência.
+# require_parameters evita servidores que ignorariam as ferramentas ou a temperatura.
+
+[[models]]
+id = "deepseek-flash"
+provider = "openrouter"
+model = "deepseek/deepseek-v4.1-flash-1017"
+label = "DeepSeek V4.1 Flash"
+price_in = 0.036
+price_out = 0.5
+price_cached_in = 0.01
+temperature = 0
+extra_body = { reasoning = { effort = "low" }, provider = { require_parameters = true } }
+public = true
+
+# O raciocínio deste modelo não pode ser desligado; "minimal" é o menor nível.
+[[models]]
+id = "gemini-flash-lite"
+provider = "openrouter"
+model = "google/gemini-3.5-flash-lite"
+label = "Gemini 3.5 Flash Lite"
+price_in = 0.3
+price_out = 2.5
+price_cached_in = 0.03
+extra_body = { reasoning = { effort = "minimal" }, provider = { require_parameters = true } }
+public = true
+
+[[models]]
+id = "qwen4-35b"
+provider = "openrouter"
+model = "qwen/qwen4-35b-a3b"
+label = "Qwen4 35B A3B"
+price_in = 0.024
+price_out = 0.144
+price_cached_in = 0.0012
+temperature = 0
+extra_body = { reasoning = { effort = "low" }, provider = { require_parameters = true } }
+public = true
+
+[[models]]
+id = "llama-70b"
+provider = "openrouter"
+model = "meta-llama/llama-3.3-70b-instruct"
+label = "Llama 3.3 70B"
+price_in = 0.59
+price_out = 0.79
+price_cached_in = 0.295
+temperature = 0
+extra_body = { provider = { require_parameters = true } }
+public = true
+
+[[models]]
+id = "mistral-small"
+provider = "openrouter"
+model = "mistralai/mistral-small-2603"
+label = "Mistral Small 4"
+price_in = 0.15
+price_out = 0.6
+price_cached_in = 0.015
+temperature = 0
+extra_body = { reasoning = { effort = "none" }, provider = { require_parameters = true } }
+public = true
