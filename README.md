@@ -18,7 +18,9 @@ O Rastro carrega dados públicos de emendas parlamentares em um banco Postgres e
 - [Por que existe](#por-que-existe)
 - [Início rápido](#início-rápido)
 - [Configuração](#configuração)
-- [Modelo de linguagem](#modelo-de-linguagem)
+- [Modelos de linguagem](#modelos-de-linguagem)
+- [Acesso e métricas](#acesso-e-métricas)
+- [Colocar no ar](#colocar-no-ar)
 - [Como o agente responde](#como-o-agente-responde)
 - [Dados](#dados)
 - [Limitações](#limitações)
@@ -32,80 +34,98 @@ Os dados de emendas parlamentares são públicos, mas chegam em arquivos grandes
 
 ## Início rápido
 
-Requisitos: Docker, [uv](https://docs.astral.sh/uv/), Python 3.12 e um modelo de linguagem. O padrão é o [Ollama](https://ollama.com) local com o `qwen3:8b` (`ollama pull qwen3:8b`); para usar a API do Claude ou outro serviço, veja [Modelo de linguagem](#modelo-de-linguagem).
+Requisitos: Docker, [uv](https://docs.astral.sh/uv/), Python 3.12 e um modelo de linguagem. O padrão é o [Ollama](https://ollama.com) local com o `qwen3:8b` (`ollama pull qwen3:8b`); para usar OpenAI, Claude ou OpenRouter, veja [Modelos de linguagem](#modelos-de-linguagem).
 
 ```
 make setup    # cria o .env, sobe o Postgres (porta 5433) e instala as dependências
 make ingest   # baixa os dados federais, consulta o Transferegov e monta raw, staging e mart
 make check    # checks de qualidade sobre o mart
 make model    # cria o modelo rastro-sql no Ollama (só para o modelo local)
-make app      # abre o chat em http://localhost:8501
+make app      # abre o chat em http://localhost:8501, só nesta máquina e sem login
 ```
 
 Para perguntar pelo terminal:
 
 ```
 uv run rastro ask "Quanto foi pago em emendas em 2024?"
+uv run rastro ask --model claude-haiku "Quanto foi pago em emendas em 2024?"
 ```
 
 `make ingest` pode ser repetido: cada execução recarrega as tabelas sem duplicar linhas. A consulta ao Transferegov leva alguns minutos; `uv run rastro ingest --skip-transferegov` reconstrói sem ela, com o que já está no banco. `make psql` abre um console no banco.
 
 ## Configuração
 
-Tudo é lido do arquivo `.env`, criado a partir de [`.env.example`](.env.example) por `make setup`.
+Tudo é lido de variáveis de ambiente ou do arquivo `.env`, criado a partir de [`.env.example`](.env.example) por `make setup`. O exemplo traz todas as opções comentadas; as principais:
 
-| Variável | Padrão | Para que serve |
-| --- | --- | --- |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_HOST`, `POSTGRES_PORT` | `rastro`, sem padrão, `rastro`, `localhost`, `5433` | Banco usado pela carga dos dados. |
-| `READONLY_USER`, `READONLY_PASSWORD` | `rastro_ro`, sem padrão | Usuário somente leitura com que o agente consulta. |
-| `LLM_PROVIDER` | `openai` | `openai` para qualquer servidor compatível com a API de chat da OpenAI (Ollama, vLLM, OpenAI, OpenRouter, Groq); `anthropic` para a API do Claude. |
-| `LLM_MODEL` | `rastro-sql` ou `claude-opus-5-5` | Nome do modelo. O padrão depende do provedor. |
-| `LLM_BASE_URL` | `http://localhost:11434/v1` | Endereço do servidor. Com `anthropic`, só é usado se for alterado. |
-| `LLM_API_KEY` | vazio | Chave do serviço. Com `anthropic`, `ANTHROPIC_API_KEY` também é aceita. |
-| `LLM_EXTRA_BODY` | `{"reasoning_effort": "none"}` | JSON enviado em cada requisição do provedor `openai`. |
-| `LLM_TEMPERATURE` | `0` | Temperatura do provedor `openai`. Vazio não envia o campo. |
-| `LLM_EFFORT` | vazio | Esforço de raciocínio do Claude (`low`, `medium`, `high`, `xhigh`, `max`). Vazio usa o padrão do modelo. |
-| `TRANSFEREGOV_BASE_URL` | API pública do Transferegov | Fonte das transferências especiais. |
+| Variável | Para que serve |
+| --- | --- |
+| `POSTGRES_*` | Dono do banco, usado só na carga dos dados. |
+| `READONLY_USER`, `READONLY_PASSWORD` | Usuário com que o SQL do modelo roda: só lê o `mart`. |
+| `APP_DB_USER`, `APP_DB_PASSWORD` | Usuário que grava acessos e métricas: só o esquema `app`. |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | Chave de cada provedor. Os modelos dele aparecem quando ela está preenchida. |
+| `OLLAMA_BASE_URL` | Endereço do Ollama. Vazio desliga os modelos locais. |
+| `RASTRO_DEFAULT_MODEL`, `RASTRO_CLI_MODEL` | Modelo inicial do chat e do terminal. |
+| `RASTRO_USER_MODELS` | Modelos que o convidado pode escolher. |
+| `RASTRO_ADMIN_PASSWORD_HASH`, `RASTRO_GUEST_PASSWORD_HASH` | Senhas das duas contas, geradas com `uv run rastro hash-password`. |
+| `RASTRO_USER_DAILY_QUESTIONS`, `RASTRO_DAILY_BUDGET_USD` | Perguntas por dia do convidado e teto de gasto diário com modelos pagos. |
 
-## Modelo de linguagem
+## Modelos de linguagem
 
-A qualidade das respostas depende do modelo. Trocar de modelo muda a qualidade, o tempo de resposta e os tipos de erro; as verificações descritas abaixo valem para qualquer modelo, mas não corrigem tudo. O modelo usado aparece no rodapé de cada resposta e em `logs/agent.jsonl`.
+Os modelos ficam em [`models.toml`](models.toml): id, provedor, preço por milhão de tokens, parâmetros e se o convidado pode usar. O arquivo não guarda chaves, só o nome da variável em que cada uma está. Para acrescentar um modelo, basta um bloco novo:
 
-### Ollama local (padrão)
-
-```
-LLM_PROVIDER=openai
-LLM_BASE_URL=http://localhost:11434/v1
-LLM_MODEL=rastro-sql
-```
-
-`make model` cria o `rastro-sql` a partir do [`Modelfile`](Modelfile): o `qwen3:8b` com contexto de 8192 tokens, necessário porque o prompt com o esquema não cabe no contexto padrão do Ollama. É um modelo pequeno, que roda numa GPU de 8 GB com parte na CPU, e o prompt e as verificações foram ajustados para ele. O padrão de `LLM_EXTRA_BODY` desliga o raciocínio do qwen3; há modelos que não aceitam esse valor (o `gpt-oss` só aceita `low`, `medium` ou `high`).
-
-### API do Claude
-
-```
-LLM_PROVIDER=anthropic
-LLM_MODEL=claude-opus-5-5
-ANTHROPIC_API_KEY=sua-chave
+```toml
+[[models]]
+id = "meu-modelo"
+provider = "openrouter"
+model = "fornecedor/nome-do-modelo"
+price_in = 0.10
+price_out = 0.40
+public = true
 ```
 
-Usa o SDK oficial da Anthropic. `LLM_MODEL` aceita qualquer modelo da API, por exemplo `claude-sonnet-5-5` ou `claude-haiku-5-5`, mais baratos. O prompt de sistema é enviado com cache, o que reduz o custo das perguntas seguintes. Este provedor é coberto por testes automáticos com respostas simuladas e ainda não foi executado contra a API real.
+| Provedor | Como é acessado |
+| --- | --- |
+| Ollama (padrão, local) | API compatível com a da OpenAI |
+| OpenAI | `/v1/chat/completions` |
+| OpenRouter | API compatível com a da OpenAI; uma chave para modelos de vários fornecedores |
+| Anthropic (Claude) | SDK oficial, com cache do prompt |
 
-### Outro serviço compatível com a OpenAI
+Qualquer outro servidor compatível com a API da OpenAI (vLLM, Groq) entra como um bloco `[providers.nome]` com `base_url` e `api_key_env`. Um protocolo diferente pede uma classe com `model` e `complete(messages, tools)`, como as de [`src/rastro/llm/`](src/rastro/llm/).
 
 ```
-LLM_PROVIDER=openai
-LLM_BASE_URL=https://api.openai.com/v1
-LLM_MODEL=nome-do-modelo
-LLM_API_KEY=sua-chave
-LLM_EXTRA_BODY={}
+uv run rastro models           # lista os modelos e o que falta para usar cada um
+uv run rastro models --ping    # faz uma chamada mínima a cada modelo disponível
 ```
 
-Vale para OpenAI, OpenRouter, Groq, vLLM e qualquer servidor que atenda `/chat/completions` com chamadas de ferramenta. Ajuste `LLM_EXTRA_BODY` ao que o serviço aceita e deixe `LLM_TEMPERATURE` vazio para modelos que rejeitam temperatura. Só o Ollama foi testado aqui.
+No chat, o modelo é escolhido na barra lateral e vale para a próxima pergunta. Para comparar modelos em lote, escreva as perguntas num arquivo, uma por linha:
 
-### Outro provedor
+```
+uv run rastro bench --questions perguntas.txt --models qwen3-local,claude-haiku --runs 3 --tag teste1 --csv teste1.csv
+```
 
-Um provedor novo é uma classe com o atributo `model` e o método `complete(messages, tools)`, que devolve um `Completion` ([`src/rastro/agent/llm.py`](src/rastro/agent/llm.py)), mais um ramo em `build_llm`. O cliente do Claude em [`llm_anthropic.py`](src/rastro/agent/llm_anthropic.py) serve de exemplo.
+O `bench` mede tempo, tokens, custo, erros de SQL e quantas perguntas tiveram resposta. Ele não diz se a resposta está certa.
+
+`make model` cria o modelo local `rastro-sql` a partir do [`Modelfile`](Modelfile): o `qwen3:8b` com contexto de 8192 tokens, porque o prompt com o esquema não cabe no contexto padrão do Ollama. Ele roda numa GPU de 8 GB com parte na CPU. O prompt e as verificações foram ajustados para ele; nos outros modelos a qualidade ainda não foi medida.
+
+## Acesso e métricas
+
+O app tem duas contas. O **convidado** usa o chat com os modelos liberados. O **administrador** usa todos os modelos e vê duas páginas a mais:
+
+- **Métricas:** perguntas, custo, tempo (p50 e p95), tokens, falhas e avaliações por modelo e por dia, com as últimas perguntas e exportação em CSV.
+- **Acessos:** quem entrou, quando, de qual endereço, tentativas de login e bloqueios.
+
+Antes da primeira pergunta, um aviso explica o que é registrado. Data, endereço IP, navegador e números de uso são sempre gravados. O texto das perguntas, das respostas e do SQL só é gravado se a pessoa concordar; uma restrição no próprio banco impede gravar texto sem esse consentimento.
+
+Como o acesso é protegido:
+
+- Senhas guardadas como hash `scrypt`. Dez erros seguidos no mesmo usuário e endereço bloqueiam novas tentativas por dez minutos.
+- Chaves de API ficam só no servidor. Mensagens de erro passam por um filtro que remove credenciais, e o convidado recebe um texto genérico.
+- Três usuários de banco separados. O SQL escrito pelo modelo não alcança os registros de uso.
+- Cota diária por endereço e teto de gasto diário. Se o limite não puder ser verificado, a pergunta não é feita.
+
+## Colocar no ar
+
+`compose.prod.yml` sobe o app, o Postgres e o Caddy (HTTPS automático) em um servidor. Só as portas do Caddy ficam abertas. O passo a passo, da criação do servidor ao backup, está em [`docs/deploy.md`](docs/deploy.md).
 
 ## Como o agente responde
 
@@ -116,7 +136,7 @@ Um provedor novo é uma classe com o atributo `model` e o método `complete(mess
 5. Quando a pergunta deixa dúvida, o agente decide em vez de perguntar. Se o modelo pede esclarecimento, a primeira tentativa volta a ele para que escolha o padrão (valor pago, ano da emenda); só chega ao usuário a pergunta de um pedido sem nada para medir ou listar. A resposta traz o quadro "Como interpretei a pergunta", por exemplo "Você não disse qual valor queria; usei o valor pago" e "Considerei o ano da emenda no orçamento, não a data do pagamento". Essas frases são montadas pelo código a partir do SQL que rodou, e não escritas pelo modelo, para que não contradigam a consulta.
 6. Enquanto o agente trabalha, o chat lista cada etapa (entender a pergunta, consultar o banco, escrever a resposta, conferir os números) com o tempo de cada uma, e a lista fica na resposta.
 7. A resposta mostra o texto, a tabela com o resultado, a fonte e o SQL. Resultado vazio vira "não encontrei" e valores do texto que não aparecem no resultado são sinalizados.
-8. Cada pergunta, SQL, tempo e modelo ficam em `logs/agent.jsonl`.
+8. Tempo, tokens, custo, modelo e resultado de cada pergunta ficam no esquema `app` do banco. Em uso local, também em `logs/agent.jsonl`.
 
 ## Dados
 
@@ -133,7 +153,8 @@ As colunas de cada tabela estão em [`docs/data-dictionary.md`](docs/data-dictio
 - O agente pode errar. A consulta e a tabela acompanham cada resposta para que o erro apareça; confira o SQL antes de usar um número.
 - Ainda não há avaliação com perguntas e gabarito, então não existe uma taxa de acerto medida para publicar.
 - A reconciliação dos valores com o painel do TCE/SC ainda não foi feita.
-- O provedor da API do Claude ainda não foi executado contra a API real, e a comparação entre o modelo local e o Claude está por fazer.
+- Só o modelo local foi usado de verdade até agora. Os clientes da OpenAI, do OpenRouter e do Claude têm testes com respostas simuladas, mas ainda não rodaram contra as APIs reais, e a comparação entre modelos está por fazer.
+- O custo exibido é aproximado: usa o valor informado pelo provedor ou o preço do `models.toml`.
 - O escopo é Santa Catarina: emendas federais do Portal da Transparência e transferências especiais do Transferegov.
 
 ## Desenvolvimento
@@ -148,12 +169,15 @@ Estrutura do código:
 
 | Caminho | Conteúdo |
 | --- | --- |
-| `sql/` | Definição das camadas `raw`, `staging` e `mart`. |
+| `models.toml` | Catálogo de modelos e preços. |
+| `sql/` | Camadas `raw`, `staging` e `mart`, e o esquema `app` de acessos e métricas. |
 | `src/rastro/ingest/` | Carga dos CSVs federais e da API do Transferegov. |
 | `src/rastro/quality/` | Checks de qualidade sobre o `mart`. |
-| `src/rastro/agent/` | Agente: clientes de LLM, prompt, ferramentas, `sql_guard` e verificações. |
-| `src/rastro/app/` | Chat em Streamlit. |
-| `src/rastro/cli.py` | Comandos `rastro ingest`, `rastro check` e `rastro ask`. |
+| `src/rastro/llm/` | Catálogo e clientes de modelos, com medição de tempo, tokens e custo. |
+| `src/rastro/agent/` | Agente: prompt, ferramentas, `sql_guard` e verificações. |
+| `src/rastro/store/`, `src/rastro/auth.py` | Sessões, métricas, limites e login. |
+| `src/rastro/app/` | Chat e páginas do administrador, em Streamlit. |
+| `src/rastro/cli.py` | Comandos do terminal (`uv run rastro --help`). |
 | `tests/` | Testes, com amostras dos dados em `tests/fixtures/`. |
 
 Contribuições são bem-vindas. Abra uma issue descrevendo o problema ou a ideia antes de mudanças grandes; em um pull request, inclua testes para o que mudou e rode `make lint` e `make test`. `uv run pre-commit install` ativa o ruff a cada commit.
