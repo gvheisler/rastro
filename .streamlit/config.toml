@@ -1,5 +1,14 @@
 [client]
 toolbarMode = "minimal"
+# Exceptions go to the server log; the browser only gets a generic message.
+showErrorDetails = "none"
+showErrorLinks = false
+
+[server]
+enableCORS = true
+enableXsrfProtection = true
+# The app takes no uploads (value in MB).
+maxUploadSize = 1
 
 [browser]
 gatherUsageStats = false
