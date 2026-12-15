@@ -83,6 +83,8 @@ class Settings(BaseSettings):
     rastro_user_daily_questions: int = 100
     rastro_daily_budget_usd: float = 5.0
     rastro_max_question_chars: int = 500
+    # Guest questions being answered at the same time, over everyone.
+    rastro_max_concurrent: int = 10
     # Behind a reverse proxy (Caddy) the client address comes in X-Forwarded-For.
     rastro_trust_proxy: bool = False
 

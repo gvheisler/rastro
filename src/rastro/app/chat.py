@@ -11,7 +11,7 @@ import streamlit as st
 from rastro.agent.record import AskContext
 from rastro.agent.run import Answer, Step, StepKind
 from rastro.app import services
-from rastro.app.access import User, is_free, limit_message, render_account
+from rastro.app.access import User, admission, is_free, render_account
 from rastro.llm import LLMError, ModelSpec
 from rastro.redact import redact
 
@@ -216,8 +216,7 @@ def trace_markdown(steps: list[Step], *, running: bool) -> str:
 def ask(question: str, user: User, spec: ModelSpec) -> None:
     with st.chat_message("user"):
         st.markdown(question)
-    with st.chat_message("assistant"):
-        blocked = limit_message(user, spec, question)
+    with st.chat_message("assistant"), admission(user, spec, question) as blocked:
         if blocked:
             st.warning(blocked)
             return

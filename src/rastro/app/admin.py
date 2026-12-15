@@ -1,6 +1,7 @@
 """Admin pages: how each model performs and costs, and who used the app."""
 
 import logging
+from csv import QUOTE_ALL
 from typing import Any
 
 import pandas as pd
@@ -246,7 +247,9 @@ def show_table(frame: pd.DataFrame, columns: dict[str, Any], filename: str) -> N
 
 
 def csv(frame: pd.DataFrame) -> bytes:
-    """UTF-8 with BOM for Excel. Cells that a spreadsheet would run as a formula are quoted:
+    """For Excel in Portuguese: BOM, semicolons, decimal commas, every cell quoted.
+
+    Cells that a spreadsheet would run as a formula get an apostrophe:
     questions and browser names are written by visitors."""
 
     def safe(value: Any) -> Any:
@@ -254,4 +257,5 @@ def csv(frame: pd.DataFrame) -> bytes:
             return "'" + value
         return value
 
-    return frame.map(safe).to_csv(index=False).encode("utf-8-sig")
+    text = frame.map(safe).to_csv(index=False, sep=";", decimal=",", quoting=QUOTE_ALL)
+    return text.encode("utf-8-sig")

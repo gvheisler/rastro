@@ -1,7 +1,11 @@
 """Who may use the app: login, idle timeout, the consent notice and the usage limits."""
 
 import logging
+import threading
 import time
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import streamlit as st
@@ -12,6 +16,8 @@ from rastro.llm.catalog import Role
 
 log = logging.getLogger(__name__)
 TOUCH_EVERY_S = 60
+# Set aside from the daily budget for each paid question still being answered.
+RESERVED_USD = 0.05
 
 LOGIN_ERROR = {
     "invalid": "Usuário ou senha incorretos.",
@@ -180,8 +186,39 @@ def client_ip() -> str | None:
     return st.context.ip_address
 
 
-def limit_message(user: User, spec: ModelSpec, question: str) -> str | None:
-    """Why this question cannot be asked now, or None. Fails closed for logged-in users."""
+class InFlight:
+    """Questions being answered now. They are only stored at the end, so without this many
+    sent together would all pass the same limit check."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.by_visitor: Counter[tuple[str, str | None]] = Counter()
+        self.paid = 0
+
+
+in_flight = InFlight()
+
+
+@contextmanager
+def admission(user: User, spec: ModelSpec, question: str) -> Iterator[str | None]:
+    """Yield why this question cannot be asked now, or None while holding a place for it."""
+    visitor, paid = (user.username, user.ip), int(not is_free(spec))
+    with in_flight.lock:
+        reason = _limit_reached(user, spec, question)
+        if reason is None:
+            in_flight.by_visitor[visitor] += 1
+            in_flight.paid += paid
+    try:
+        yield reason
+    finally:
+        if reason is None:
+            with in_flight.lock:
+                in_flight.by_visitor[visitor] -= 1
+                in_flight.paid -= paid
+
+
+def _limit_reached(user: User, spec: ModelSpec, question: str) -> str | None:
+    """Fails closed for logged-in users: no limit is assumed when it cannot be checked."""
     settings = services.settings()
     if len(question) > settings.rastro_max_question_chars:
         return f"A pergunta passa de {settings.rastro_max_question_chars} caracteres."
@@ -189,14 +226,17 @@ def limit_message(user: User, spec: ModelSpec, question: str) -> str | None:
     if user.session_id is None or sessions is None:
         return None
     try:
-        if (
-            not user.is_admin
-            and sessions.questions_today(user.username, user.ip)
-            >= settings.rastro_user_daily_questions
-        ):
-            return "Você chegou ao limite de perguntas de hoje. Volte amanhã."
-        if not is_free(spec) and sessions.spent_today() >= settings.rastro_daily_budget_usd:
-            return "O limite de gasto do dia com modelos pagos foi atingido. Volte amanhã."
+        if not user.is_admin:
+            if in_flight.by_visitor.total() >= settings.rastro_max_concurrent:
+                return "Há muitas perguntas em andamento. Tente de novo em alguns segundos."
+            asked = sessions.questions_today(user.username, user.ip)
+            asked += in_flight.by_visitor[user.username, user.ip]
+            if asked >= settings.rastro_user_daily_questions:
+                return "Você chegou ao limite de perguntas de hoje. Volte amanhã."
+        if not is_free(spec):
+            spent = sessions.spent_today() + in_flight.paid * RESERVED_USD
+            if spent >= settings.rastro_daily_budget_usd:
+                return "O limite de gasto do dia com modelos pagos foi atingido. Volte amanhã."
     except Exception:
         log.warning("could not check the limits", exc_info=True)
         return "Não consegui verificar o limite de uso. Tente de novo em instantes."

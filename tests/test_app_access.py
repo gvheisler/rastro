@@ -292,8 +292,9 @@ def test_exported_cells_are_not_run_as_formulas():
 
     from rastro.app.admin import csv
 
-    text = csv(pd.DataFrame({"question": ["=HYPERLINK(1)", "normal"]})).decode("utf-8-sig")
+    text = csv(pd.DataFrame({"question": ["=HYPERLINK(1)", "x;=1+1;y"]})).decode("utf-8-sig")
     assert "'=HYPERLINK(1)" in text
+    assert '"x;=1+1;y"' in text
 
 
 class FakeContext:
@@ -324,3 +325,35 @@ def test_only_the_proxy_entry_of_forwarded_for_is_believed(monkeypatch, trust, f
     monkeypatch.setattr(st, "context", FakeContext(*forwarded))
     assert access.client_ip() == expected
     st.cache_resource.clear()
+
+
+def test_questions_in_progress_count_towards_the_limits(site, monkeypatch):
+    from rastro.llm import ModelSpec
+
+    monkeypatch.setenv("RASTRO_USER_DAILY_QUESTIONS", "2")
+    monkeypatch.setenv("RASTRO_MAX_CONCURRENT", "3")
+    monkeypatch.setenv("RASTRO_DAILY_BUDGET_USD", "0.05")
+    paid = ModelSpec("p", "paid", "p", price_in=1.0, price_out=1.0)
+    free = ModelSpec("f", "local", "f", price_in=0, price_out=0)
+
+    def guest(ip):
+        return access.User("convidado", "guest", session_id="s", ip=ip)
+
+    with access.admission(guest("1"), paid, "a") as first:
+        assert first is None
+        with access.admission(guest("2"), paid, "b") as over_budget:
+            assert "limite de gasto" in over_budget
+        with access.admission(guest("1"), free, "b") as second:
+            assert second is None
+            with access.admission(guest("1"), free, "c") as over_quota:
+                assert "limite de perguntas" in over_quota
+            with (
+                access.admission(guest("3"), free, "d"),
+                access.admission(guest("4"), free, "e") as crowded,
+            ):
+                assert "em andamento" in crowded
+
+    with pytest.raises(KeyboardInterrupt), access.admission(guest("1"), paid, "a"):
+        raise KeyboardInterrupt
+    with access.admission(guest("1"), paid, "a") as freed:
+        assert freed is None
