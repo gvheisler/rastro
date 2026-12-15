@@ -154,12 +154,12 @@ class ModelCatalog:
     def for_role(self, role: Role) -> list[ModelSpec]:
         """Models this kind of user may pick: all configured ones for the admin."""
         models = self.available()
-        if role == "admin":
-            return models
+        return models if role == "admin" else [spec for spec in models if self.open_to_guests(spec)]
+
+    def open_to_guests(self, spec: ModelSpec) -> bool:
+        """Whether guests may pick the model where it is configured."""
         allowed = self._settings.user_models
-        if allowed is not None:
-            return [spec for spec in models if spec.id in allowed]
-        return [spec for spec in models if spec.public]
+        return spec.public if allowed is None else spec.id in allowed
 
     def default(self, role: Role = "admin", preferred: str | None = None) -> ModelSpec | None:
         """The model to use when none was picked: the preferred one, RASTRO_DEFAULT_MODEL,
@@ -209,6 +209,7 @@ class ModelCatalog:
                 extra_body=spec.extra_body,
                 temperature=spec.temperature,
                 timeout=settings.llm_timeout_s,
+                max_retries=settings.llm_max_retries,
             )
         client.spec = spec
         return client

@@ -52,4 +52,5 @@ def build_llm(settings: Settings) -> LLMClient:
         extra_body=settings.llm_extra_body,
         temperature=settings.llm_temperature,
         timeout=settings.llm_timeout_s,
+        max_retries=settings.llm_max_retries,
     )
