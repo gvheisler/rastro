@@ -1,6 +1,15 @@
-.PHONY: env up down psql setup ingest check model app lint fmt test
+.PHONY: env up down psql setup ingest init-app check model app lint fmt test \
+	dump image prod-up prod-down restore prod-backup
 
 RAW_FILE := data/raw/EmendasParlamentares.csv
+
+# Production (compose.prod.yml, docs/deploy.md).
+RASTRO_TAG ?= latest
+PROD_ENV ?= .env
+PROD_PROJECT ?= rastro-prod
+PROD = RASTRO_TAG=$(RASTRO_TAG) RASTRO_ENV_FILE=$(PROD_ENV) \
+	docker compose -p $(PROD_PROJECT) --env-file $(PROD_ENV) -f compose.prod.yml
+DUMP ?= rastro.dump
 
 env:
 	@test -f .env || cp .env.example .env
@@ -19,6 +28,9 @@ $(RAW_FILE):
 
 ingest: up $(RAW_FILE)
 	uv run rastro ingest
+
+init-app: up
+	uv run rastro init-app
 
 check:
 	uv run rastro check
@@ -42,3 +54,47 @@ fmt:
 
 test:
 	uv run pytest
+
+image:
+	docker build -t rastro:$(RASTRO_TAG) .
+
+prod-up:
+	$(PROD) up -d --build --wait
+
+# Keeps the volumes: database and certificates survive.
+prod-down:
+	$(PROD) down
+
+# Only the mart, from the development database. The app schema stays out on purpose: it
+# has personal data (addresses, questions). The file goes through `cp` because some Docker
+# installs (snap) lose redirected output.
+dump: up
+	docker compose exec -T db sh -c 'pg_dump -Fc -n mart --no-owner --no-acl \
+		-U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -f /tmp/rastro.dump'
+	docker compose cp db:/tmp/rastro.dump $(DUMP)
+	docker compose exec -T db rm /tmp/rastro.dump
+	@ls -lh $(DUMP)
+
+# Replaces the production mart in one transaction, then creates the roles and the app
+# schema (existing app data is kept). Safe to run again.
+restore:
+	@test -f $(DUMP) || { echo "$(DUMP) not found: run 'make dump' and copy it here"; exit 1; }
+	$(PROD) up -d --wait db
+	$(PROD) cp $(DUMP) db:/tmp/rastro.dump
+	$(PROD) exec -T db sh -ec 'trap "rm -f /tmp/rastro.dump /tmp/rastro.sql" EXIT; \
+		pg_restore --no-owner --no-acl -f /tmp/rastro.sql /tmp/rastro.dump; \
+		psql -q -1 -o /dev/null -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" \
+			-c "create extension if not exists unaccent" \
+			-c "drop schema if exists mart cascade" \
+			-f /tmp/rastro.sql'
+	$(PROD) run --rm admin init-app
+	$(PROD) run --rm admin grants
+
+# The only production data that cannot be rebuilt: accounts' sessions, logs and metrics.
+prod-backup:
+	@mkdir -p backups && chmod 700 backups
+	$(PROD) exec -T db sh -c 'pg_dump -Fc -n app --no-owner --no-acl \
+		-U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -f /tmp/app.dump'
+	$(PROD) cp db:/tmp/app.dump backups/app-$$(date +%Y%m%d-%H%M%S).dump
+	$(PROD) exec -T db rm /tmp/app.dump
+	@chmod 600 backups/*.dump && ls -lh backups
