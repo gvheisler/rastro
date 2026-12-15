@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 import time
 from collections.abc import Callable, Sequence
@@ -10,13 +11,20 @@ from typing import Any, Literal
 
 from psycopg import Connection
 
-from rastro.agent.llm import Completion, LLMClient, LLMError, Message, ToolCall, build_llm
 from rastro.agent.prompt import system_prompt
 from rastro.agent.question_check import (
     unrequested_filters,
     unrequested_values,
     value_assumption,
     year_assumption,
+)
+from rastro.agent.record import (
+    DEFAULT_CONTEXT,
+    AskContext,
+    JsonlRecorder,
+    NullRecorder,
+    Recorder,
+    build_recorder,
 )
 from rastro.agent.screen import screen
 from rastro.agent.sql_guard import GuardError
@@ -28,8 +36,20 @@ from rastro.agent.tools import (
     format_result,
     run_query,
 )
-from rastro.config import LOG_DIR, get_settings
+from rastro.config import get_settings
 from rastro.db import connect_readonly
+from rastro.llm import (
+    Completion,
+    LLMCall,
+    LLMClient,
+    LLMError,
+    Message,
+    MeteredLLM,
+    ModelCatalog,
+    ToolCall,
+)
+
+log = logging.getLogger(__name__)
 
 NO_RESULTS_TEXT = "Não encontrei registros nos dados para essa consulta."
 FAILED_TEXT = "Não consegui obter esses números nos dados. Tente reformular a pergunta."
@@ -102,8 +122,17 @@ class Answer:
     latency_s: float = 0.0
     input_tokens: int = 0
     output_tokens: int = 0
+    cached_input_tokens: int = 0
+    # Catalog id and provider of the model; empty for a client built outside the catalog.
+    model_id: str = ""
+    provider: str = ""
+    # USD, from the provider or the catalog price; None when the price is unknown.
+    cost_usd: float | None = None
+    calls: tuple[LLMCall, ...] = ()
     error: str | None = None
     trace: tuple[Step, ...] = ()
+    # Id the recorder gave the answer (the app.questions row), for feedback.
+    record_id: int | None = None
 
     @property
     def period(self) -> tuple[int, int] | None:
@@ -156,45 +185,72 @@ class Agent:
         *,
         max_steps: int = 6,
         log_path: Path | None = None,
+        recorder: Recorder | None = None,
         today: date | None = None,
     ) -> None:
         self._llm = llm
         self._conn = conn
         self._max_steps = max_steps
-        self._log_path = log_path
+        self._recorder: Recorder = recorder or (
+            JsonlRecorder(log_path) if log_path else NullRecorder()
+        )
         self._system_prompt = system_prompt(conn, today)
+
+    @property
+    def llm(self) -> LLMClient:
+        """The model used when ask() is not given another one."""
+        return self._llm
 
     def ask(
         self,
         question: str,
         history: Sequence[Answer] = (),
         on_step: Callable[[Step], None] | None = None,
+        *,
+        llm: LLMClient | None = None,
+        context: AskContext = DEFAULT_CONTEXT,
     ) -> Answer:
+        """Answer one question, with `llm` instead of the agent's model when given."""
         started = time.perf_counter()
+        client = llm or self._llm
+        spec = getattr(client, "spec", None)
+        metered = MeteredLLM(client, spec)
         turn = _Turn(on_step=on_step)
         try:
             refusal = screen(question)
             answer = (
                 Answer(question, "refused", refusal)
                 if refusal
-                else self._run(question, history, turn)
+                else self._run(question, history, turn, metered)
             )
         except LLMError as error:
             answer = Answer(question, "failed", LLM_DOWN_TEXT, error=str(error))
         turn.end()
         answer.trace = tuple(turn.trace)
-        answer.model = self._llm.model
+        answer.model = client.model
+        answer.model_id = spec.id if spec else ""
+        answer.provider = spec.provider if spec else ""
         answer.steps = turn.steps
         answer.guard_blocks = turn.guard_blocks
         answer.filter_blocks = turn.filter_blocks
         answer.sql_errors = turn.sql_errors
         answer.input_tokens = turn.input_tokens
         answer.output_tokens = turn.output_tokens
+        answer.cached_input_tokens = sum(call.cached_input_tokens for call in metered.calls)
+        answer.calls = tuple(metered.calls)
+        answer.cost_usd = metered.cost_usd if spec else None
         answer.latency_s = round(time.perf_counter() - started, 2)
-        self._log(answer)
+        answer.record_id = self._record(answer, context)
         return answer
 
-    def _run(self, question: str, history: Sequence[Answer], turn: _Turn) -> Answer:
+    def _record(self, answer: Answer, context: AskContext) -> int | None:
+        try:
+            return self._recorder.record(answer, context)
+        except Exception:
+            log.warning("could not record the answer", exc_info=True)
+            return None
+
+    def _run(self, question: str, history: Sequence[Answer], turn: _Turn, llm: LLMClient) -> Answer:
         messages: list[Message] = [{"role": "system", "content": self._system_prompt}]
         for previous in history:
             messages += _history_messages(previous)
@@ -204,7 +260,7 @@ class Agent:
         while turn.steps < self._max_steps:
             turn.steps += 1
             self._announce(turn)
-            completion = self._llm.complete(messages, TOOL_SPECS)
+            completion = llm.complete(messages, TOOL_SPECS)
             turn.input_tokens += completion.input_tokens
             turn.output_tokens += completion.output_tokens
             messages.append(_assistant_message(completion))
@@ -331,31 +387,6 @@ class Agent:
         self._conn.rollback()
         return tuple(Source(*row) for row in rows)
 
-    def _log(self, answer: Answer) -> None:
-        if self._log_path is None:
-            return
-        record = {
-            "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "question": answer.question,
-            "status": answer.status,
-            "sql": answer.sql,
-            "rows": len(answer.rows),
-            "model": answer.model,
-            "latency_s": answer.latency_s,
-            "steps": answer.steps,
-            "guard_blocks": answer.guard_blocks,
-            "filter_blocks": answer.filter_blocks,
-            "unrequested_filters": list(answer.unrequested_filters),
-            "assumptions": list(answer.assumptions),
-            "sql_errors": answer.sql_errors,
-            "input_tokens": answer.input_tokens,
-            "output_tokens": answer.output_tokens,
-            "error": answer.error,
-        }
-        self._log_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._log_path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
-
 
 NUMBER = re.compile(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?")
 CENTS = Decimal("0.01")
@@ -433,7 +464,17 @@ def _history_messages(previous: Answer) -> list[Message]:
     ]
 
 
-def build_agent() -> Agent:
-    """An agent wired to the configured model and the read-only database role."""
+def build_agent(model: str | None = None) -> Agent:
+    """An agent on the read-only database role, with the given catalog model (default:
+    RASTRO_CLI_MODEL, then the catalog default) and the configured recorders."""
     settings = get_settings()
-    return Agent(build_llm(settings), connect_readonly(), log_path=LOG_DIR / "agent.jsonl")
+    catalog = ModelCatalog.load(settings)
+    spec = catalog.get(model) if model else catalog.default(preferred=settings.rastro_cli_model)
+    if spec is None:
+        raise LLMError("No model is configured: see models.toml and the API keys in .env.")
+    return Agent(
+        catalog.build(spec),
+        connect_readonly(),
+        max_steps=settings.agent_max_steps,
+        recorder=build_recorder(settings),
+    )

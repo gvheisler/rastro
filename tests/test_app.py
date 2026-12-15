@@ -3,8 +3,8 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from rastro.agent.llm import LLMError
 from rastro.agent.run import Agent
+from rastro.llm import LLMError
 from support import ScriptedLLM, call, say, sql
 
 APP = Path(__file__).parents[1] / "src" / "rastro" / "app" / "streamlit_app.py"

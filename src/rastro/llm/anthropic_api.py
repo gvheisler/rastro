@@ -4,7 +4,7 @@ from typing import Any
 
 import anthropic
 
-from rastro.agent.llm import Completion, LLMError, Message, ToolCall
+from rastro.llm.base import Completion, LLMError, Message, ToolCall
 
 MAX_TOKENS = 16000
 REPLAY_LIMIT = 64
@@ -28,9 +28,11 @@ class AnthropicClient:
         effort: str | None = None,
         timeout: float = 300,
         max_retries: int = 2,
+        max_tokens: int = MAX_TOKENS,
         http_client: Any = None,
     ) -> None:
         self.model = model
+        self._max_tokens = max_tokens
         self._effort = effort
         self._options: dict[str, Any] = {
             "api_key": api_key,
@@ -46,7 +48,7 @@ class AnthropicClient:
         system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
         request: dict[str, Any] = {
             "model": self.model,
-            "max_tokens": MAX_TOKENS,
+            "max_tokens": self._max_tokens,
             "messages": self._messages(messages),
         }
         if system:
@@ -71,14 +73,11 @@ class AnthropicClient:
             raise LLMError(f"Claude API: {error}") from error
 
         usage = response.usage
-        input_tokens = (
-            usage.input_tokens
-            + (usage.cache_read_input_tokens or 0)
-            + (usage.cache_creation_input_tokens or 0)
-        )
+        cached = usage.cache_read_input_tokens or 0
+        input_tokens = usage.input_tokens + cached + (usage.cache_creation_input_tokens or 0)
         if response.stop_reason == "refusal":
             refusal = ToolCall("refusal", "refuse", {"reason": REFUSED_TEXT})
-            return Completion("", (refusal,), input_tokens, usage.output_tokens)
+            return Completion("", (refusal,), input_tokens, usage.output_tokens, cached)
 
         text = "".join(block.text for block in response.content if block.type == "text")
         calls = tuple(
@@ -87,7 +86,7 @@ class AnthropicClient:
             if block.type == "tool_use"
         )
         self._remember(text, calls, response.content)
-        return Completion(text, calls, input_tokens, usage.output_tokens)
+        return Completion(text, calls, input_tokens, usage.output_tokens, cached)
 
     def _remember(self, text: str, calls: Sequence[ToolCall], content: Any) -> None:
         if not content:

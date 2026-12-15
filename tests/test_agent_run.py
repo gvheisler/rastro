@@ -3,8 +3,8 @@ from decimal import Decimal
 
 import pytest
 
-from rastro.agent.llm import Completion, LLMError, ToolCall
 from rastro.agent.run import NO_RESULTS_TEXT, Agent, unverified_numbers
+from rastro.llm import Completion, LLMError, ToolCall
 from support import ScriptedLLM, call, say, sql
 
 

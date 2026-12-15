@@ -85,8 +85,8 @@ def test_ask_prints_answer_sql_rows_and_sources(readonly, monkeypatch):
 
 
 def test_ask_exits_with_error_when_the_model_is_unavailable(readonly, monkeypatch):
-    from rastro.agent.llm import LLMError
     from rastro.agent.run import Agent
+    from rastro.llm import LLMError
     from support import ScriptedLLM
 
     llm = ScriptedLLM(LLMError("connection refused"))

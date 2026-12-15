@@ -1,42 +1,11 @@
 import json
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any
 
 import httpx
 
-from rastro.config import Settings
-
-Message = dict[str, Any]
-
-
-class LLMError(RuntimeError):
-    """The model server could not produce a reply."""
-
-
-@dataclass(frozen=True)
-class ToolCall:
-    id: str
-    name: str
-    arguments: dict[str, Any]
-    error: str | None = None
-
-
-@dataclass(frozen=True)
-class Completion:
-    text: str
-    tool_calls: tuple[ToolCall, ...]
-    input_tokens: int
-    output_tokens: int
-
-
-class LLMClient(Protocol):
-    model: str
-
-    def complete(self, messages: Sequence[Message], tools: Sequence[dict[str, Any]]) -> Completion:
-        """One chat turn. Messages and tools use the OpenAI chat format."""
-        ...
+from rastro.llm.base import Completion, LLMError, Message, ToolCall
 
 
 class OpenAICompatibleClient:
@@ -51,9 +20,11 @@ class OpenAICompatibleClient:
         extra_body: dict[str, Any] | None = None,
         temperature: float | None = 0,
         timeout: float = 300,
+        max_tokens: int | None = None,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.model = model
+        self._max_tokens = max_tokens
         self._base_url = base_url.rstrip("/")
         self._extra_body = extra_body or {}
         self._temperature = temperature
@@ -68,6 +39,8 @@ class OpenAICompatibleClient:
         }
         if self._temperature is not None:
             body.setdefault("temperature", self._temperature)
+        if self._max_tokens is not None:
+            body.setdefault("max_tokens", self._max_tokens)
         if tools:
             body["tools"] = list(tools)
         try:
@@ -86,8 +59,11 @@ class OpenAICompatibleClient:
             return Completion(
                 text=message.get("content") or "",
                 tool_calls=tuple(_tool_call(raw) for raw in message.get("tool_calls") or []),
-                input_tokens=usage.get("prompt_tokens", 0),
-                output_tokens=usage.get("completion_tokens", 0),
+                input_tokens=usage.get("prompt_tokens") or 0,
+                output_tokens=usage.get("completion_tokens") or 0,
+                cached_input_tokens=(usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+                or 0,
+                cost_usd=_cost(usage.get("cost")),
             )
         except (ValueError, LookupError, TypeError, AttributeError) as error:
             raise LLMError(
@@ -110,21 +86,6 @@ def _tool_call(raw: dict[str, Any]) -> ToolCall:
     )
 
 
-def build_llm(settings: Settings) -> LLMClient:
-    """The client for the provider chosen in the settings (LLM_PROVIDER)."""
-    if settings.llm_provider == "anthropic":
-        from rastro.agent.llm_anthropic import AnthropicClient
-
-        return AnthropicClient(
-            settings.llm_model,
-            api_key=settings.anthropic_key,
-            base_url=settings.anthropic_base_url,
-            effort=settings.llm_effort,
-        )
-    return OpenAICompatibleClient(
-        settings.llm_base_url,
-        settings.llm_model,
-        api_key=settings.llm_api_key,
-        extra_body=settings.llm_extra_body,
-        temperature=settings.llm_temperature,
-    )
+def _cost(value: Any) -> float | None:
+    """The cost OpenRouter reports in usage.cost; other servers send none."""
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None

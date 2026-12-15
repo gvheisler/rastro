@@ -4,9 +4,9 @@ import httpx2
 import pytest
 from anthropic import DefaultHttpxClient
 
-from rastro.agent.llm import LLMError, ToolCall, build_llm
-from rastro.agent.llm_anthropic import AnthropicClient
 from rastro.config import Settings
+from rastro.llm import LLMError, ToolCall, build_llm
+from rastro.llm.anthropic_api import AnthropicClient
 
 TOOLS = [
     {

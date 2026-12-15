@@ -5,7 +5,7 @@ from pathlib import Path
 
 import httpx
 
-from rastro.agent.llm import Completion, ToolCall
+from rastro.llm import Completion, ToolCall
 
 FIXTURES = Path(__file__).parent / "fixtures"
 TRANSFEREGOV = FIXTURES / "transferegov"

@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from rastro.agent.llm import LLMError, OpenAICompatibleClient, ToolCall
+from rastro.llm import LLMError, OpenAICompatibleClient, ToolCall
 
 TOOLS = [{"type": "function", "function": {"name": "run_sql", "parameters": {"type": "object"}}}]
 MESSAGES = [{"role": "user", "content": "oi"}]
@@ -161,8 +161,8 @@ def test_unexpected_reply_bodies_become_llm_errors(response):
 
 
 def test_build_llm_uses_the_settings(monkeypatch):
-    from rastro.agent.llm import build_llm
     from rastro.config import Settings
+    from rastro.llm import build_llm
 
     monkeypatch.setenv("POSTGRES_PASSWORD", "x")
     monkeypatch.setenv("READONLY_PASSWORD", "y")
