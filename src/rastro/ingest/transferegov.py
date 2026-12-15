@@ -31,9 +31,12 @@ class TransferegovClient:
         retries: int = 5,
         backoff: float = 0.5,
         workers: int = 4,
+        timeout: float = 90,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self._http = httpx.Client(base_url=base_url.rstrip("/"), transport=transport, timeout=90)
+        self._http = httpx.Client(
+            base_url=base_url.rstrip("/"), transport=transport, timeout=timeout
+        )
         self._retries = retries
         self._backoff = backoff
         self._workers = workers

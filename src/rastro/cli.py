@@ -16,6 +16,7 @@ from rastro.ingest.transferegov import (
 )
 from rastro.mart import build_mart
 from rastro.quality.checks import run_checks
+from rastro.store.schema import apply_grants, init_app
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Rastro data pipeline.")
 
@@ -26,7 +27,13 @@ def main() -> None:
 
 
 def build_transferegov_client() -> TransferegovClient:
-    return TransferegovClient(get_settings().transferegov_base_url)
+    settings = get_settings()
+    return TransferegovClient(
+        settings.transferegov_base_url,
+        retries=settings.transferegov_retries,
+        workers=settings.transferegov_workers,
+        timeout=settings.transferegov_timeout_s,
+    )
 
 
 @app.command()
@@ -70,6 +77,25 @@ def ingest(
 
     for name, rows in loaded.items():
         typer.echo(f"{name}: {rows:,} rows")
+
+
+@app.command("init-app")
+def init_app_command() -> None:
+    """Create the app schema (sessions, access log, metrics) and the app role."""
+    with connect() as conn:
+        init_app(conn)
+    if get_settings().app_db_password:
+        typer.echo("app schema ready; the app role can write to it.")
+    else:
+        typer.echo("app schema ready. Set APP_DB_PASSWORD and run again to create the app role.")
+
+
+@app.command()
+def grants() -> None:
+    """Recreate the read-only and app roles and their grants (after restoring a dump)."""
+    with connect() as conn:
+        apply_grants(conn)
+    typer.echo("roles and grants updated.")
 
 
 @app.command()
