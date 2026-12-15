@@ -1,15 +1,28 @@
 import json
+import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
 
 from rastro.llm.base import Completion, LLMError, Message, ToolCall
 
+RETRY_STATUS = frozenset({429, 502, 503})
+# Timeouts are left out: the server may still be generating, and billing, the reply.
+RETRY_ERRORS = (httpx.NetworkError, httpx.RemoteProtocolError, httpx.ConnectTimeout)
+MAX_RETRY_WAIT_S = 20.0
+REPLAY_LIMIT = 64
+
 
 class OpenAICompatibleClient:
-    """Chat client for any server that speaks /v1/chat/completions (Ollama, vLLM, ...)."""
+    """Chat client for any server that speaks /v1/chat/completions (Ollama, vLLM, ...).
+
+    The reasoning blocks OpenRouter returns with a tool call are kept and sent back with it:
+    some models (Gemini) reject the next request of the turn without them.
+    """
 
     def __init__(
         self,
@@ -21,6 +34,8 @@ class OpenAICompatibleClient:
         temperature: float | None = 0,
         timeout: float = 300,
         max_tokens: int | None = None,
+        max_retries: int = 0,
+        sleep: Callable[[float], None] = time.sleep,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.model = model
@@ -28,13 +43,16 @@ class OpenAICompatibleClient:
         self._base_url = base_url.rstrip("/")
         self._extra_body = extra_body or {}
         self._temperature = temperature
+        self._max_retries = max_retries
+        self._sleep = sleep
+        self._reasoning: dict[tuple[str, ...], Any] = {}
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._http = httpx.Client(timeout=timeout, headers=headers, transport=transport)
 
     def complete(self, messages: Sequence[Message], tools: Sequence[dict[str, Any]]) -> Completion:
         body: dict[str, Any] = {
             "model": self.model,
-            "messages": list(messages),
+            "messages": [self._with_reasoning(message) for message in messages],
             **self._extra_body,
         }
         if self._temperature is not None:
@@ -43,12 +61,10 @@ class OpenAICompatibleClient:
             body.setdefault("max_tokens", self._max_tokens)
         if tools:
             body["tools"] = list(tools)
-        try:
-            response = self._http.post(f"{self._base_url}/chat/completions", json=body)
-        except httpx.HTTPError as error:
-            raise LLMError(
-                f"Could not reach the model server at {self._base_url}: {error}"
-            ) from error
+        response = self._post(body)
+        if response.status_code == 401:
+            # The body is left out: OpenAI's repeats part of the key.
+            raise LLMError(f"Model server at {self._base_url} returned 401: API key rejected")
         if response.status_code >= 400:
             raise LLMError(f"Model server returned {response.status_code}: {response.text[:300]}")
 
@@ -56,9 +72,11 @@ class OpenAICompatibleClient:
             data = response.json()
             message = data["choices"][0]["message"]
             usage = data.get("usage") or {}
+            tool_calls = tuple(_tool_call(raw) for raw in message.get("tool_calls") or [])
+            self._remember(tool_calls, message.get("reasoning_details"))
             return Completion(
                 text=message.get("content") or "",
-                tool_calls=tuple(_tool_call(raw) for raw in message.get("tool_calls") or []),
+                tool_calls=tool_calls,
                 input_tokens=usage.get("prompt_tokens") or 0,
                 output_tokens=usage.get("completion_tokens") or 0,
                 cached_input_tokens=(usage.get("prompt_tokens_details") or {}).get("cached_tokens")
@@ -69,6 +87,52 @@ class OpenAICompatibleClient:
             raise LLMError(
                 f"Model server sent an unexpected reply: {response.text[:300]}"
             ) from error
+
+    def _post(self, body: dict[str, Any]) -> httpx.Response:
+        """Send the request, again after a transient failure, at most max_retries times."""
+        attempt = 0
+        while True:
+            retry_after = None
+            try:
+                response = self._http.post(f"{self._base_url}/chat/completions", json=body)
+            except httpx.HTTPError as error:
+                if attempt >= self._max_retries or not isinstance(error, RETRY_ERRORS):
+                    raise LLMError(
+                        f"Could not reach the model server at {self._base_url}: {error}"
+                    ) from error
+            else:
+                if attempt >= self._max_retries or response.status_code not in RETRY_STATUS:
+                    return response
+                retry_after = _retry_after(response)
+            wait = 0.5 * 2**attempt if retry_after is None else retry_after
+            self._sleep(min(wait, MAX_RETRY_WAIT_S))
+            attempt += 1
+
+    def _remember(self, tool_calls: Sequence[ToolCall], reasoning: Any) -> None:
+        if not tool_calls or not reasoning:
+            return
+        self._reasoning[tuple(call.id for call in tool_calls)] = reasoning
+        while len(self._reasoning) > REPLAY_LIMIT:
+            self._reasoning.pop(next(iter(self._reasoning)), None)
+
+    def _with_reasoning(self, message: Message) -> Message:
+        key = tuple(call["id"] for call in message.get("tool_calls") or [])
+        reasoning = self._reasoning.get(key)
+        return {**message, "reasoning_details": reasoning} if reasoning else message
+
+
+def _retry_after(response: httpx.Response) -> float | None:
+    """Seconds the server asked to wait; the header holds a number or an HTTP date."""
+    value = response.headers.get("retry-after", "").strip()
+    if value.isdecimal():
+        return float(value)
+    try:
+        moment = parsedate_to_datetime(value)
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return max((moment - datetime.now(UTC)).total_seconds(), 0.0)
 
 
 def _tool_call(raw: dict[str, Any]) -> ToolCall:
