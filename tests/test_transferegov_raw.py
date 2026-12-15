@@ -182,3 +182,16 @@ def test_an_api_failure_leaves_the_previous_load_in_place(raw_db, api_data):
     with pytest.raises(TransferegovError):
         load_raw_transferegov(raw_db, client_for(broken))
     assert count(raw_db, "transferegov_planos_acao") == before
+
+
+def test_an_endpoint_without_rows_keeps_the_previous_load(db, transferegov_client):
+    apply_sql(db, "01_raw.sql")
+    load_raw_transferegov(db, transferegov_client)
+    before = db.execute("select count(*) from raw.transferegov_executores").fetchone()[0]
+    data = fixture_transferegov()
+    data["executores-especiais"] = []
+    emptied = TransferegovClient(API_BASE, transport=fake_transferegov(data))
+    with pytest.raises(TransferegovError, match="executores-especiais"):
+        load_raw_transferegov(db, emptied)
+    after = db.execute("select count(*) from raw.transferegov_executores").fetchone()[0]
+    assert after == before > 0

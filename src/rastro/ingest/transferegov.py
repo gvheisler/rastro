@@ -232,6 +232,9 @@ def load_raw_transferegov(conn: psycopg.Connection, client: TransferegovClient) 
     replaced in one transaction, so a failure leaves the previous load in place.
     """
     data = fetch_santa_catarina(client)
+    if empty := [r.endpoint for r in RESOURCES if not data[r.table]]:
+        # The API has answered 200 with no rows; loading that would erase good data.
+        raise TransferegovError(f"no rows for Santa Catarina in {', '.join(empty)}")
     updated = client.last_update()
     tables = {resource: _as_rows(resource, data[resource.table]) for resource in RESOURCES}
     with conn.transaction():
