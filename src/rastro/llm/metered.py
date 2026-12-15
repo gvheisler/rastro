@@ -7,6 +7,7 @@ from typing import Any
 
 from rastro.llm.base import Completion, LLMClient, LLMError, Message
 from rastro.llm.catalog import ModelSpec
+from rastro.redact import redact
 
 
 @dataclass(frozen=True)
@@ -38,7 +39,7 @@ class MeteredLLM:
         try:
             completion = self.inner.complete(messages, tools)
         except LLMError as error:
-            self.calls.append(LLMCall(_since(started), error=str(error)[:200]))
+            self.calls.append(LLMCall(_since(started), error=(redact(str(error)) or "")[:200]))
             raise
         cost = completion.cost_usd
         if cost is None and self.spec is not None:

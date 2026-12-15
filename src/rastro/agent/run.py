@@ -48,6 +48,7 @@ from rastro.llm import (
     ModelCatalog,
     ToolCall,
 )
+from rastro.redact import redact
 
 log = logging.getLogger(__name__)
 
@@ -213,8 +214,7 @@ class Agent:
         """Answer one question, with `llm` instead of the agent's model when given."""
         started = time.perf_counter()
         client = llm or self._llm
-        spec = getattr(client, "spec", None)
-        metered = MeteredLLM(client, spec)
+        metered = MeteredLLM(client, getattr(client, "spec", None))
         turn = _Turn(on_step=on_step)
         try:
             refusal = screen(question)
@@ -224,21 +224,39 @@ class Agent:
                 else self._run(question, history, turn, metered)
             )
         except LLMError as error:
-            answer = Answer(question, "failed", LLM_DOWN_TEXT, error=str(error))
+            answer = Answer(question, "failed", LLM_DOWN_TEXT, error=redact(str(error)))
+        except BaseException as error:
+            # The chat aborts a run when the user clicks elsewhere; what it spent still counts.
+            aborted = Answer(
+                question, "failed", FAILED_TEXT, error=f"aborted: {type(error).__name__}"
+            )
+            self._complete(aborted, turn, metered, started, context)
+            raise
+        return self._complete(answer, turn, metered, started, context)
+
+    def _complete(
+        self,
+        answer: Answer,
+        turn: _Turn,
+        llm: MeteredLLM,
+        started: float,
+        context: AskContext,
+    ) -> Answer:
+        """Fill in the measurements and record the answer."""
         turn.end()
         answer.trace = tuple(turn.trace)
-        answer.model = client.model
-        answer.model_id = spec.id if spec else ""
-        answer.provider = spec.provider if spec else ""
+        answer.model = llm.model
+        answer.model_id = llm.spec.id if llm.spec else ""
+        answer.provider = llm.spec.provider if llm.spec else ""
         answer.steps = turn.steps
         answer.guard_blocks = turn.guard_blocks
         answer.filter_blocks = turn.filter_blocks
         answer.sql_errors = turn.sql_errors
         answer.input_tokens = turn.input_tokens
         answer.output_tokens = turn.output_tokens
-        answer.cached_input_tokens = sum(call.cached_input_tokens for call in metered.calls)
-        answer.calls = tuple(metered.calls)
-        answer.cost_usd = metered.cost_usd if spec else None
+        answer.cached_input_tokens = sum(call.cached_input_tokens for call in llm.calls)
+        answer.calls = tuple(llm.calls)
+        answer.cost_usd = llm.cost_usd
         answer.latency_s = round(time.perf_counter() - started, 2)
         answer.record_id = self._record(answer, context)
         return answer

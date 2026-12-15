@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from rastro.agent.record import AskContext, JsonlRecorder, MultiRecorder
 from rastro.agent.run import Agent
 from rastro.llm import ModelSpec
@@ -42,3 +44,29 @@ def test_a_broken_recorder_never_breaks_the_answer(readonly):
     assert Agent(llm, readonly, recorder=Broken()).ask("Quantas emendas?").status == "answered"
     answer = Agent(llm, readonly, recorder=MultiRecorder([Broken(), Numbered()])).ask("Quantas?")
     assert answer.record_id == 7
+
+
+class Kept:
+    def __init__(self):
+        self.answers = []
+
+    def record(self, answer, context):
+        self.answers.append(answer)
+        return len(self.answers)
+
+
+def test_an_aborted_run_is_still_recorded_with_what_it_spent(readonly):
+    class Abort(BaseException):
+        pass
+
+    def on_step(step):
+        if step.kind == "query":
+            raise Abort
+
+    kept = Kept()
+    agent = Agent(ScriptedLLM(sql(COUNT), say("ok")), readonly, recorder=kept)
+    with pytest.raises(Abort):
+        agent.ask("Quantas emendas existem?", on_step=on_step)
+    assert kept.answers[0].status == "failed"
+    assert kept.answers[0].error == "aborted: Abort"
+    assert len(kept.answers[0].calls) == 1
