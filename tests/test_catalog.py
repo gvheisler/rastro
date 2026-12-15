@@ -181,3 +181,33 @@ def test_nothing_is_offered_when_no_provider_is_configured(catalog):
     loaded = catalog(OLLAMA_BASE_URL="")
     assert loaded.available() == []
     assert loaded.default() is None
+
+
+def test_an_unpriced_model_is_not_offered_to_guests(catalog):
+    loaded = catalog(LLM_MODEL="caro", LLM_BASE_URL="https://x.example/v1", LLM_API_KEY="k")
+    assert "env-default" not in ids(loaded.for_role("guest"))
+
+
+def test_the_cli_model_is_never_swapped_for_another(catalog, monkeypatch, tmp_path):
+    from rastro.agent.run import build_agent
+
+    catalog()
+    monkeypatch.setenv("RASTRO_MODELS_FILE", str(tmp_path / "models.toml"))
+    monkeypatch.setenv("RASTRO_CLI_MODEL", "cheap")
+    with pytest.raises(ModelUnavailable, match="PAID_API_KEY"):
+        build_agent()
+    monkeypatch.setenv("RASTRO_CLI_MODEL", "chep")
+    with pytest.raises(CatalogError, match="chep"):
+        build_agent()
+
+
+def test_the_replay_cache_survives_many_threads():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from rastro.llm.base import ReplayCache
+
+    cache = ReplayCache(limit=2)
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda n: cache.put((str(n),), n), range(2000)))
+    cache.put(("last",), "kept")
+    assert cache.get(("last",)) == "kept"

@@ -4,10 +4,9 @@ from typing import Any
 
 import anthropic
 
-from rastro.llm.base import Completion, LLMError, Message, ToolCall
+from rastro.llm.base import Completion, LLMError, Message, ReplayCache, ToolCall
 
 MAX_TOKENS = 16000
-REPLAY_LIMIT = 64
 REFUSED_TEXT = "O modelo de linguagem recusou este pedido."
 
 
@@ -42,7 +41,7 @@ class AnthropicClient:
             "http_client": http_client,
         }
         self._client: anthropic.Anthropic | None = None
-        self._replay: dict[tuple[str, ...], Any] = {}
+        self._replay = ReplayCache()
 
     def complete(self, messages: Sequence[Message], tools: Sequence[dict[str, Any]]) -> Completion:
         system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
@@ -91,9 +90,7 @@ class AnthropicClient:
     def _remember(self, text: str, calls: Sequence[ToolCall], content: Any) -> None:
         if not content:
             return
-        self._replay[_key(text, [call.id for call in calls])] = content
-        while len(self._replay) > REPLAY_LIMIT:
-            del self._replay[next(iter(self._replay))]
+        self._replay.put(_key(text, [call.id for call in calls]), content)
 
     def _messages(self, messages: Sequence[Message]) -> list[dict[str, Any]]:
         converted: list[dict[str, Any]] = []

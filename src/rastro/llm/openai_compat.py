@@ -8,13 +8,12 @@ from typing import Any
 
 import httpx
 
-from rastro.llm.base import Completion, LLMError, Message, ToolCall
+from rastro.llm.base import Completion, LLMError, Message, ReplayCache, ToolCall
 
 RETRY_STATUS = frozenset({429, 502, 503})
 # Timeouts are left out: the server may still be generating, and billing, the reply.
 RETRY_ERRORS = (httpx.NetworkError, httpx.RemoteProtocolError, httpx.ConnectTimeout)
 MAX_RETRY_WAIT_S = 20.0
-REPLAY_LIMIT = 64
 
 
 class OpenAICompatibleClient:
@@ -45,7 +44,7 @@ class OpenAICompatibleClient:
         self._temperature = temperature
         self._max_retries = max_retries
         self._sleep = sleep
-        self._reasoning: dict[tuple[str, ...], Any] = {}
+        self._reasoning = ReplayCache()
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._http = httpx.Client(timeout=timeout, headers=headers, transport=transport)
 
@@ -111,12 +110,15 @@ class OpenAICompatibleClient:
     def _remember(self, tool_calls: Sequence[ToolCall], reasoning: Any) -> None:
         if not tool_calls or not reasoning:
             return
-        self._reasoning[tuple(call.id for call in tool_calls)] = reasoning
-        while len(self._reasoning) > REPLAY_LIMIT:
-            self._reasoning.pop(next(iter(self._reasoning)), None)
+        key = [(call.id, call.name, json.dumps(call.arguments)) for call in tool_calls]
+        self._reasoning.put(tuple(part for call in key for part in call), reasoning)
 
     def _with_reasoning(self, message: Message) -> Message:
-        key = tuple(call["id"] for call in message.get("tool_calls") or [])
+        key = tuple(
+            part
+            for call in message.get("tool_calls") or []
+            for part in (call["id"], call["function"]["name"], call["function"]["arguments"])
+        )
         reasoning = self._reasoning.get(key)
         return {**message, "reasoning_details": reasoning} if reasoning else message
 

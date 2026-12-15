@@ -487,7 +487,9 @@ def build_agent(model: str | None = None) -> Agent:
     RASTRO_CLI_MODEL, then the catalog default) and the configured recorders."""
     settings = get_settings()
     catalog = ModelCatalog.load(settings)
-    spec = catalog.get(model) if model else catalog.default(preferred=settings.rastro_cli_model)
+    # A model asked for by name is used or refused, never swapped for another.
+    wanted = model or settings.rastro_cli_model
+    spec = catalog.get(wanted) if wanted else catalog.default()
     if spec is None:
         raise LLMError("No model is configured: see models.toml and the API keys in .env.")
     return Agent(

@@ -5,6 +5,7 @@ guests without touching code. It never holds API keys: a provider names the envi
 variable its key is in, and a model is offered only when that key is set.
 """
 
+import logging
 import tomllib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -14,6 +15,7 @@ from typing import Any, Literal
 from rastro.config import OLLAMA_BASE_URL, Settings
 from rastro.llm.base import LLMClient, LLMError
 
+log = logging.getLogger(__name__)
 ProviderKind = Literal["openai", "anthropic"]
 Role = Literal["admin", "guest"]
 ENV_MODEL_ID = "env-default"
@@ -165,6 +167,9 @@ class ModelCatalog:
         """The model to use when none was picked: the preferred one, RASTRO_DEFAULT_MODEL,
         the LLM_* model, or the first one offered, whichever is first allowed for the role."""
         offered = {spec.id: spec for spec in self.for_role(role)}
+        configured = self._settings.rastro_default_model
+        if configured and configured not in {spec.id for spec in self.available()}:
+            log.warning("RASTRO_DEFAULT_MODEL=%s is unknown or not configured", configured)
         candidates = (preferred, self._settings.rastro_default_model, ENV_MODEL_ID)
         for candidate in candidates:
             if candidate and candidate in offered:
@@ -242,7 +247,9 @@ class ModelCatalog:
             temperature=settings.llm_temperature,
             extra_body={} if anthropic else dict(settings.llm_extra_body),
             effort=settings.llm_effort,
-            public=True,
+            # Unpriced use would never reach the daily budget, so guests need it released
+            # by name (RASTRO_USER_MODELS).
+            public=local,
         )
 
 
