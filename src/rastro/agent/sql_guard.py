@@ -71,6 +71,9 @@ def guard_sql(query: str) -> GuardedQuery:
 
 def _check_tables(root: exp.Expression) -> tuple[str, ...]:
     ctes = {cte.alias.lower() for cte in root.find_all(exp.CTE)}
+    if any(name.startswith("pg_") for name in ctes):
+        # A CTE is visible only in its own scope; elsewhere the name is the system view.
+        raise GuardError("Names starting with pg_ are not allowed.")
     allowed = ", ".join(ALLOWED_TABLES)
     found: set[str] = set()
     for table in root.find_all(exp.Table):

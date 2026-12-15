@@ -138,3 +138,12 @@ def test_mixing_and_with_or_without_parentheses_is_rejected(query):
 )
 def test_parenthesised_or_pure_conditions_are_accepted(query):
     guard_sql(query)
+
+
+def test_a_cte_cannot_lend_its_name_to_a_system_view():
+    query = (
+        "select a.* from pg_stat_activity a, "
+        "(with pg_stat_activity as (select 1) select 1 as x from emendas limit 1) z"
+    )
+    with pytest.raises(GuardError, match="pg_"):
+        guard_sql(query)
