@@ -64,7 +64,7 @@ class OpenAICompatibleClient:
         response = self._post(body)
         if response.status_code == 401:
             # The body is left out: OpenAI's repeats part of the key.
-            raise LLMError(f"Model server at {self._base_url} returned 401: API key rejected")
+            raise LLMError(f"Model server returned 401: API key rejected by {self._base_url}")
         if response.status_code >= 400:
             raise LLMError(f"Model server returned {response.status_code}: {response.text[:300]}")
 
