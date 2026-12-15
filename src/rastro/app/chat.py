@@ -11,7 +11,7 @@ import streamlit as st
 from rastro.agent.record import AskContext
 from rastro.agent.run import Answer, Step, StepKind
 from rastro.app import services
-from rastro.app.access import User, is_free, leave, limit_message, set_consent
+from rastro.app.access import User, is_free, limit_message, render_account
 from rastro.llm import LLMError, ModelSpec
 from rastro.redact import redact
 
@@ -153,14 +153,6 @@ def pick_model(user: User) -> ModelSpec | None:
     spec = offered[chosen]
     st.caption(spec.price_text() + (" (entrada / saída)" if not is_free(spec) else ""))
     return spec
-
-
-def render_account(user: User) -> None:
-    st.markdown("### Sua sessão")
-    keep = st.toggle("Salvar o texto das minhas perguntas", value=bool(user.consent))
-    if keep != user.consent and not set_consent(user, keep):
-        st.error("Não consegui registrar sua escolha.")
-    st.button(f"Sair ({user.username})", icon=":material/logout:", on_click=leave, width="stretch")
 
 
 class LiveTrace:

@@ -157,6 +157,14 @@ def set_consent(user: User, consent: bool) -> bool:
     return True
 
 
+def render_account(user: User) -> None:
+    st.markdown("### Sua sessão")
+    keep = st.toggle("Salvar o texto das minhas perguntas", value=bool(user.consent))
+    if keep != user.consent and not set_consent(user, keep):
+        st.error("Não consegui registrar sua escolha.")
+    st.button(f"Sair ({user.username})", icon=":material/logout:", on_click=leave, width="stretch")
+
+
 def visitor() -> tuple[str | None, str | None]:
     """The visitor's address and browser, for the access log and the lockout."""
     return client_ip(), st.context.headers.get("User-Agent")

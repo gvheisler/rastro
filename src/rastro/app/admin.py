@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from rastro.app import services
-from rastro.app.access import User
+from rastro.app.access import User, render_account
 from rastro.store.queries import Metrics, Totals
 
 log = logging.getLogger(__name__)
@@ -70,6 +70,13 @@ EVENT_COLUMNS: dict[str, Any] = {
     "ip": "IP",
     "user_agent": st.column_config.TextColumn("Navegador", width="large"),
 }
+STATUSES = {
+    "answered": "Respondida",
+    "no_results": "Sem resultado",
+    "clarification": "Pediu detalhe",
+    "refused": "Recusada",
+    "failed": "Falhou",
+}
 EVENTS = {
     "login_ok": "Entrou",
     "login_fail": "Senha errada",
@@ -107,16 +114,16 @@ def render_metrics(user: User) -> None:
     if days > 1:
         st.subheader("Por dia", anchor=False)
         daily = pd.DataFrame(store.daily(days, origin))
+        daily["day"] = pd.to_datetime(daily["day"]).dt.strftime("%d/%m/%y")
         left, right = st.columns(2)
         with left:
-            st.caption("Perguntas")
-            st.bar_chart(daily, x="day", y="questions", x_label="", y_label="", height=220)
+            columns_chart(daily, "questions", "Perguntas")
         with right:
-            st.caption("Custo (US$)")
-            st.bar_chart(daily, x="day", y="cost_usd", x_label="", y_label="", height=220)
+            columns_chart(daily, "cost_usd", "Custo (US$)")
 
     st.subheader("Perguntas", anchor=False)
     questions = local_times(pd.DataFrame(store.recent_questions(days, origin)), "asked_at")
+    questions["status"] = questions["status"].map(STATUSES).fillna(questions["status"])
     statuses = st.multiselect("Status", sorted(questions["status"].unique()), placeholder="Todos")
     if statuses:
         questions = questions[questions["status"].isin(statuses)]
@@ -148,8 +155,11 @@ def open_page(user: User, title: str) -> Metrics:
     """The page frame. The role is checked here too, not only in the menu."""
     if not user.is_admin:
         st.stop()
-    st.container(key="admin")
-    st.title(title, anchor=False)
+    with st.container(key="admin"):
+        st.title(title, anchor=False)
+    if user.session_id:
+        with st.sidebar:
+            render_account(user)
     store = services.metrics()
     if store is None:
         st.info("Defina APP_DB_PASSWORD e rode `rastro init-app` para guardar métricas.")
@@ -164,12 +174,18 @@ def render_totals(totals: Totals) -> None:
         st.metric("Sessões", totals.sessions, help=f"{totals.distinct_ips} endereços IP diferentes")
         st.metric(
             "Custo no período",
-            f"US$ {totals.cost_usd:.2f}",
+            usd(totals.cost_usd),
             help=f"{totals.unpriced} perguntas em modelos sem preço no catálogo",
         )
-        st.metric("Custo hoje", f"US$ {totals.cost_today:.2f}", help=f"Limite: US$ {budget:.2f}")
+        st.metric("Custo hoje", usd(totals.cost_today), help=f"Limite: {usd(budget)}")
         st.metric("Tempo p50", seconds(totals.latency_p50))
         st.metric("Tempo p95", seconds(totals.latency_p95))
+
+
+def usd(value: float) -> str:
+    """Cents matter here: most questions cost a fraction of one."""
+    digits = 2 if value >= 1 or value == 0 else 4
+    return f"US$ {value:.{digits}f}".replace(".", ",")
 
 
 def seconds(value: float | None) -> str:
@@ -179,8 +195,8 @@ def seconds(value: float | None) -> str:
 def bars(models: pd.DataFrame, column: str, title: str) -> None:
     st.caption(title)
     frame = models.dropna(subset=[column])
-    if frame.empty:
-        st.caption("Sem dados.")
+    if not frame[column].any():
+        st.caption("Sem valores no período.")
         return
     st.bar_chart(
         frame,
@@ -194,6 +210,14 @@ def bars(models: pd.DataFrame, column: str, title: str) -> None:
     )
 
 
+def columns_chart(daily: pd.DataFrame, column: str, title: str) -> None:
+    st.caption(title)
+    if not daily[column].any():
+        st.caption("Sem valores no período.")
+        return
+    st.bar_chart(daily, x="day", y=column, x_label="", y_label="", sort=False, height=220)
+
+
 def local_times(frame: pd.DataFrame, *columns: str) -> pd.DataFrame:
     for column in columns:
         if column in frame:
@@ -203,8 +227,13 @@ def local_times(frame: pd.DataFrame, *columns: str) -> pd.DataFrame:
 
 
 def show_table(frame: pd.DataFrame, columns: dict[str, Any], filename: str) -> None:
+    texts = [c for c in frame if frame[c].dropna().map(type).eq(str).all()]
     st.dataframe(
-        frame, hide_index=True, column_config=columns, column_order=[*columns], width="stretch"
+        frame.fillna(dict.fromkeys(texts, "")),
+        hide_index=True,
+        column_config=columns,
+        column_order=[*columns],
+        width="stretch",
     )
     st.download_button(
         "Baixar CSV",

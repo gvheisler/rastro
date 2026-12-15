@@ -26,6 +26,7 @@ showSidebarBorder = true
 
 [theme.light]
 primaryColor = "#0f4c5c"
+chartCategoricalColors = ["#0f4c5c"]
 backgroundColor = "#fafbfc"
 secondaryBackgroundColor = "#f0f3f5"
 textColor = "#17202a"
@@ -35,6 +36,7 @@ dataframeHeaderBackgroundColor = "#f0f3f5"
 
 [theme.dark]
 primaryColor = "#7cc0d0"
+chartCategoricalColors = ["#7cc0d0"]
 backgroundColor = "#0e1317"
 secondaryBackgroundColor = "#161d23"
 textColor = "#e2e8ec"
