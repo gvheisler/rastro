@@ -77,10 +77,10 @@ class Settings(BaseSettings):
     # Only for local development: skips the login and treats everyone as admin.
     rastro_auth_disabled: bool = False
     rastro_session_idle_min: int = 60
-    rastro_max_login_attempts: int = 5
-    rastro_lockout_min: int = 15
+    rastro_max_login_attempts: int = 10
+    rastro_lockout_min: int = 10
     # Limits that keep a shared link from running up the bill.
-    rastro_user_daily_questions: int = 30
+    rastro_user_daily_questions: int = 100
     rastro_daily_budget_usd: float = 5.0
     rastro_max_question_chars: int = 500
     # Behind a reverse proxy (Caddy) the client address comes in X-Forwarded-For.
