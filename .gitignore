@@ -8,6 +8,8 @@ dist/
 # Environments
 .venv/
 .env
+.env.*
+!.env.example
 
 # Tools
 .pytest_cache/
@@ -18,6 +20,8 @@ htmlcov/
 # Data (only data/README.md is tracked)
 data/*
 !data/README.md
+*.dump
+backups/
 
 # Local tooling
 CLAUDE.md
