@@ -8,6 +8,8 @@
 # entrada lida do cache do provedor). Preços e ids conferidos em 2026-12-15 nas páginas
 # indicadas em cada bloco; confira de novo antes de comparar custos.
 # public = true: o convidado pode escolher (RASTRO_USER_MODELS substitui essa marcação).
+# max_tokens / max_completion_tokens: teto da resposta, para uma pergunta não custar demais
+# (no Claude, o teto é LLM_MAX_TOKENS).
 # temperature ausente: o modelo, ou parte dos servidores dele, não aceita o parâmetro.
 
 [providers.ollama]
@@ -62,7 +64,7 @@ label = "GPT-6 Sol"
 price_in = 2.0
 price_out = 10.0
 price_cached_in = 0.2
-extra_body = { reasoning_effort = "none" }
+extra_body = { reasoning_effort = "none", max_completion_tokens = 8000 }
 
 [[models]]
 id = "gpt-6-luna"
@@ -72,7 +74,7 @@ label = "GPT-6 Luna"
 price_in = 0.1
 price_out = 0.5
 price_cached_in = 0.01
-extra_body = { reasoning_effort = "none" }
+extra_body = { reasoning_effort = "none", max_completion_tokens = 8000 }
 public = true
 
 # --- Claude -------------------------------------------------------------------
@@ -127,7 +129,7 @@ price_in = 0.036
 price_out = 0.5
 price_cached_in = 0.01
 temperature = 0
-extra_body = { reasoning = { effort = "low" }, provider = { require_parameters = true } }
+extra_body = { reasoning = { effort = "low" }, max_tokens = 8000, provider = { require_parameters = true } }
 public = true
 
 # O raciocínio deste modelo não pode ser desligado; "minimal" é o menor nível.
@@ -139,7 +141,7 @@ label = "Gemini 3.5 Flash Lite"
 price_in = 0.3
 price_out = 2.5
 price_cached_in = 0.03
-extra_body = { reasoning = { effort = "minimal" }, provider = { require_parameters = true } }
+extra_body = { reasoning = { effort = "minimal" }, max_tokens = 8000, provider = { require_parameters = true } }
 public = true
 
 [[models]]
@@ -151,7 +153,7 @@ price_in = 0.024
 price_out = 0.144
 price_cached_in = 0.0012
 temperature = 0
-extra_body = { reasoning = { effort = "low" }, provider = { require_parameters = true } }
+extra_body = { reasoning = { effort = "low" }, max_tokens = 8000, provider = { require_parameters = true } }
 public = true
 
 [[models]]
@@ -163,7 +165,7 @@ price_in = 0.59
 price_out = 0.79
 price_cached_in = 0.295
 temperature = 0
-extra_body = { provider = { require_parameters = true } }
+extra_body = { max_tokens = 8000, provider = { require_parameters = true } }
 public = true
 
 [[models]]
@@ -175,5 +177,5 @@ price_in = 0.15
 price_out = 0.6
 price_cached_in = 0.015
 temperature = 0
-extra_body = { reasoning = { effort = "none" }, provider = { require_parameters = true } }
+extra_body = { reasoning = { effort = "none" }, max_tokens = 8000, provider = { require_parameters = true } }
 public = true
