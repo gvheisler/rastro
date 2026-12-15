@@ -346,7 +346,7 @@ sudo apt install ./cloudflared.deb
 Preencha no `.env` local os dois hashes de senha e as chaves, rode `make init-app` e suba o app com o login ligado:
 
 ```
-RASTRO_AUTH_DISABLED=false RASTRO_TRUST_PROXY=true STREAMLIT_SERVER_ADDRESS=127.0.0.1 make app
+RASTRO_TRUST_PROXY=true make app NO_LOGIN=false
 ```
 
 Abra `http://localhost:8501` e confirme que a página pede login. **Sem isso, qualquer pessoa com o link entra como admin.** Só então, em outro terminal:

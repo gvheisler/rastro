@@ -40,7 +40,7 @@ model:
 
 # Only this machine can reach it, so the login is off by default. To try the login, set the
 # password hashes in .env and run: make app NO_LOGIN=false
-NO_LOGIN ?= true
+NO_LOGIN ?= $(or $(RASTRO_AUTH_DISABLED),true)
 app: init-app
 	RASTRO_AUTH_DISABLED=$(NO_LOGIN) uv run streamlit run src/rastro/app/streamlit_app.py \
 		--server.address localhost
@@ -85,12 +85,11 @@ restore:
 	@test -f $(DUMP) || { echo "$(DUMP) not found: run 'make dump' and copy it here"; exit 1; }
 	$(PROD) up -d --wait db
 	$(PROD) cp $(DUMP) db:/tmp/rastro.dump
-	$(PROD) exec -T db sh -ec 'trap "rm -f /tmp/rastro.dump /tmp/rastro.sql" EXIT; \
+	$(PROD) cp scripts/restore_mart.sql db:/tmp/restore_mart.sql
+	$(PROD) exec -T db sh -ec 'trap "rm -f /tmp/rastro.dump /tmp/rastro.sql /tmp/restore_mart.sql" EXIT; \
 		pg_restore --no-owner --no-acl -f /tmp/rastro.sql /tmp/rastro.dump; \
-		psql -q -1 -o /dev/null -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" \
-			-c "create extension if not exists unaccent" \
-			-c "drop schema if exists mart cascade" \
-			-f /tmp/rastro.sql'
+		psql -q -o /dev/null -v readonly="$$READONLY_USER" -U "$$POSTGRES_USER" \
+			-d "$$POSTGRES_DB" -f /tmp/restore_mart.sql'
 	$(PROD) run --rm admin init-app
 	$(PROD) run --rm admin grants
 
