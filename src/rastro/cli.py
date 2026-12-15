@@ -6,6 +6,7 @@ import typer
 
 from rastro.agent.run import Answer, build_agent
 from rastro.agent.tools import format_table
+from rastro.auth import hash_password
 from rastro.bench import (
     CsvReport,
     align,
@@ -29,6 +30,8 @@ from rastro.llm import CatalogError, LLMError, ModelCatalog, ModelSpec
 from rastro.mart import build_mart
 from rastro.quality.checks import run_checks
 from rastro.store.schema import apply_grants, init_app
+
+MIN_PASSWORD_CHARS = 10
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Rastro data pipeline.")
 
@@ -100,6 +103,16 @@ def init_app_command() -> None:
         typer.echo("app schema ready; the app role can write to it.")
     else:
         typer.echo("app schema ready. Set APP_DB_PASSWORD and run again to create the app role.")
+
+
+@app.command("hash-password")
+def hash_password_command() -> None:
+    """Hash a password for RASTRO_ADMIN_PASSWORD_HASH or RASTRO_GUEST_PASSWORD_HASH."""
+    password = typer.prompt("Senha", hide_input=True, confirmation_prompt="Repita a senha")
+    if len(password) < MIN_PASSWORD_CHARS:
+        typer.echo(f"Use pelo menos {MIN_PASSWORD_CHARS} caracteres.", err=True)
+        raise typer.Exit(1)
+    typer.echo(hash_password(password))
 
 
 @app.command()

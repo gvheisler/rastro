@@ -155,13 +155,11 @@ docker run --rm -it rastro:latest rastro hash-password
 
 Use senhas longas e diferentes para admin e convidado. `openssl rand -base64 18` gera uma boa.
 
-Abra o arquivo com `nano .env` e preencha os hashes, as chaves dos provedores que vai usar e os modelos. **Coloque os hashes entre aspas simples**:
+Abra o arquivo com `nano .env` e preencha os hashes, as chaves dos provedores que vai usar e os modelos:
 
 ```
-RASTRO_ADMIN_PASSWORD_HASH='cole-o-hash-aqui'
+RASTRO_ADMIN_PASSWORD_HASH=cole-o-hash-aqui
 ```
-
-Sem as aspas, o Compose trata cada `$` do hash como início de uma variável, o valor chega cortado e o login falha. O sinal disso é o aviso `The "..." variable is not set` ao rodar qualquer comando do Compose.
 
 As demais opções estão em [`.env.example`](../.env.example). O `compose.prod.yml` fixa as que não devem mudar em produção: login obrigatório, endereço real do visitante lido do Caddy e log em arquivo desligado.
 
@@ -364,7 +362,7 @@ O comando mostra um endereço `https://....trycloudflare.com`. Limites, segundo 
 | Sintoma | Causa provável |
 | --- | --- |
 | `required variable ... is missing` | Falta a variável no `.env`, ou o comando foi rodado fora da pasta `rastro`. |
-| `The "..." variable is not set` | Um valor com `$` sem aspas simples no `.env`. |
+| `The "..." variable is not set` | Um valor do `.env` contém `$`. Coloque-o entre aspas simples. |
 | Login sempre recusado | Hash cortado pelo motivo acima, ou `.env` editado sem `docker compose up -d` depois. |
 | Navegador acusa certificado inválido | O nome não aponta para o servidor, ou a porta 80 está fechada. Veja `docker compose logs caddy`. |
 | Página em branco e 502 | O app ainda está subindo ou caiu. Veja `docker compose logs app`. |

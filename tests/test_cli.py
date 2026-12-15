@@ -94,3 +94,19 @@ def test_ask_exits_with_error_when_the_model_is_unavailable(readonly, monkeypatc
     result = runner.invoke(app, ["ask", "Quanto?"])
     assert result.exit_code == 1
     assert "connection refused" in result.output
+
+
+def test_hash_password_prints_a_hash_that_verifies(monkeypatch):
+    from rastro.auth import verify_password
+
+    # The deploy guide runs it before any .env exists.
+    monkeypatch.delenv("POSTGRES_PASSWORD", raising=False)
+    result = runner.invoke(app, ["hash-password"], input="uma senha boa\numa senha boa\n")
+    assert result.exit_code == 0
+    assert verify_password("uma senha boa", result.output.split()[-1])
+
+
+def test_hash_password_refuses_a_short_one():
+    result = runner.invoke(app, ["hash-password"], input="curta\ncurta\n")
+    assert result.exit_code == 1
+    assert "scrypt" not in result.output
