@@ -3,7 +3,7 @@ import logging
 import re
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -11,7 +11,10 @@ from typing import Any, Literal
 
 from psycopg import Connection
 
+from rastro.agent import panorama
 from rastro.agent.coverage import municipal_coverage
+from rastro.agent.followup import asks_for_chart, chart_text, without_chart_request
+from rastro.agent.panorama import Panorama
 from rastro.agent.prompt import system_prompt
 from rastro.agent.question_check import (
     unrequested_filters,
@@ -149,6 +152,9 @@ class Answer:
     trace: tuple[Step, ...] = ()
     # Id the recorder gave the answer (the app.questions row), for feedback.
     record_id: int | None = None
+    # Written by fixed queries, without the model.
+    by_code: bool = False
+    panorama: Panorama | None = None
 
     @property
     def period(self) -> tuple[int, int] | None:
@@ -211,6 +217,7 @@ class Agent:
             JsonlRecorder(log_path) if log_path else NullRecorder()
         )
         self._system_prompt = system_prompt(conn, today)
+        self._places = panorama.places(conn)
 
     @property
     def llm(self) -> LLMClient:
@@ -236,7 +243,8 @@ class Agent:
             answer = (
                 Answer(question, "refused", refusal)
                 if refusal
-                else self._run(question, history, turn, metered)
+                else self._shortcut(question, history, turn)
+                or self._run(question, history, turn, metered)
             )
         except LLMError as error:
             answer = Answer(question, "failed", LLM_DOWN_TEXT, error=redact(str(error)))
@@ -248,6 +256,37 @@ class Agent:
             self._complete(aborted, turn, metered, started, context)
             raise
         return self._complete(answer, turn, metered, started, context)
+
+    def _shortcut(self, question: str, history: Sequence[Answer], turn: _Turn) -> Answer | None:
+        """Requests that code answers alone: an overview, or the last result as a chart."""
+        place = panorama.route(question, self._places)
+        view = place and panorama.build(self._conn, place, lambda query: turn.begin("query", query))
+        if view:
+            tables = tuple(sorted({t for panel in view.panels for t in panel.result.tables}))
+            main = view.panels[0].result
+            return Answer(
+                question,
+                "answered",
+                view.text,
+                sql=main.sql,
+                tables=tables,
+                columns=main.columns,
+                rows=main.rows,
+                sources=self._sources(tables),
+                by_code=True,
+                panorama=view,
+            )
+        previous = history[-1] if history else None
+        if previous and previous.sql and not previous.panorama and asks_for_chart(question):
+            return replace(
+                previous,
+                question=question,
+                text=chart_text(previous),
+                unverified_numbers=(),
+                by_code=True,
+                record_id=None,
+            )
+        return None
 
     def _complete(
         self,
@@ -287,7 +326,7 @@ class Agent:
         messages: list[Message] = [{"role": "system", "content": self._system_prompt}]
         for previous in history:
             messages += _history_messages(previous)
-        messages.append({"role": "user", "content": question})
+        messages.append({"role": "user", "content": without_chart_request(question)})
         turn.asked = " ".join([previous.question for previous in history] + [question])
 
         while turn.steps < self._max_steps:

@@ -1,6 +1,7 @@
 """The chat page: model picker, conversation, live steps and the answers."""
 
 import logging
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
@@ -10,10 +11,14 @@ import streamlit as st
 from pandas.io.formats.style import Styler
 from streamlit.delta_generator import DeltaGenerator
 
+from rastro.agent.charts import ChartSpec, infer_chart
+from rastro.agent.followup import chart_for
 from rastro.agent.record import AskContext
 from rastro.agent.run import FAILED_TEXT, Answer, Step, StepKind
+from rastro.agent.tools import QueryResult
 from rastro.app import brand, services
 from rastro.app.access import User, admission, is_free, render_account
+from rastro.app.chart_view import draw_chart, render_chart, render_notes
 from rastro.llm import LLMError, ModelSpec
 from rastro.redact import redact
 
@@ -41,6 +46,7 @@ TABLE_LABEL = {
     "pagamentos_favorecidos": "pagamentos a favorecidos",
     "transferencias_especiais": "transferências especiais",
     "transferencias_especiais_empenhos": "empenhos de transferências especiais",
+    "valores_por_municipio": "valores por município",
 }
 
 STEP_TEXT: dict[StepKind, tuple[str, str]] = {
@@ -381,18 +387,78 @@ def render_body(answer: Answer, number: int, user: User) -> None:
         render_feedback(answer)
         return
 
-    frame, config = table(answer)
-    st.dataframe(frame, hide_index=True, column_config=config)
-    with st.container(key=f"meta{number}"):
-        for line in caption_lines(answer):
-            st.caption(line)
+    if answer.panorama:
+        render_panorama(answer, number)
+        render_feedback(answer)
+        return
+    chart = chart_for(answer)
+    if isinstance(chart, ChartSpec):
+        render_chart(chart, f"chart{number}", source_names(answer))
+    show_table(answer)
+    render_meta(answer, number)
     with st.expander("SQL executado"):
         st.code(answer.sql, language="sql")
     render_feedback(answer)
 
 
-def table(answer: Answer) -> tuple[Styler, dict[str, Any]]:
-    frame = pd.DataFrame(answer.rows, columns=list(answer.columns))
+def render_panorama(answer: Answer, number: int) -> None:
+    """Totals and one chart per fixed query; the tables and the SQL of each go together below."""
+    view = answer.panorama
+    sources = {source.tabela: source for source in answer.sources}
+    with st.container(horizontal=True, key=f"figures{number}"):
+        for figure in view.figures:
+            st.metric(figure.label, figure.value, help=figure.help)
+    panels = [panel for panel in view.panels if panel.kind == "chart"]
+    narrow = [panel for panel in panels if not panel.wide]
+    slots = None
+    notes = list(view.notes)
+    for index, panel in enumerate(panels):
+        if not panel.wide and slots is None:
+            slots = iter(st.columns(len(narrow), gap="medium"))
+        source = sources[panel.result.tables[0]]
+        chart = infer_chart(
+            panel.result.columns,
+            panel.result.rows,
+            panel.result.sql,
+            partial_year=source.carregado_em.year,
+            fixed_colors=True,
+        )
+        if not isinstance(chart, ChartSpec):
+            continue
+        with st.container() if panel.wide else next(slots):
+            draw_chart(
+                replace(chart, title=panel.title),
+                f"panel{number}-{index}",
+                source.fonte.split(" (")[0],
+                narrow=not panel.wide,
+            )
+        notes += [note for note in chart.notes if "outros filtros" not in note]
+    render_notes(notes)
+    with st.expander("Tabelas e SQL de cada quadro"):
+        for panel in view.panels:
+            st.markdown(f"**{panel.title}**")
+            show_table(panel.result)
+            st.code(panel.result.sql, language="sql")
+    render_meta(answer, number)
+
+
+def render_meta(answer: Answer, number: int) -> None:
+    with st.container(key=f"meta{number}"):
+        for line in caption_lines(answer):
+            st.caption(line)
+
+
+def source_names(answer: Answer) -> str:
+    return "; ".join(dict.fromkeys(source.fonte.split(" (")[0] for source in answer.sources))
+
+
+def show_table(result: Answer | QueryResult) -> None:
+    frame, config = table(result)
+    st.dataframe(frame, hide_index=True, column_config=config)
+
+
+def table(result: Answer | QueryResult) -> tuple[Styler, dict[str, Any]]:
+    frame = pd.DataFrame(result.rows, columns=list(result.columns))
     config, decimals = {}, {}
     for name in frame.columns:
         values = frame[name].dropna()
@@ -427,10 +493,12 @@ def caption_lines(answer: Answer) -> list[str]:
     ]
     if answer.truncated:
         lines.append("Resultado limitado às primeiras 200 linhas.")
-    lines.append(
-        f"Tabelas consultadas: {', '.join(answer.tables)}. "
-        f"Modelo: {answer.model}, {seconds_text(answer.latency_s)}{cost_text(answer)}."
+    author = (
+        "Montado por consultas fixas, sem modelo"
+        if answer.by_code
+        else f"Modelo: {answer.model}, {seconds_text(answer.latency_s)}{cost_text(answer)}"
     )
+    lines.append(f"Tabelas consultadas: {', '.join(answer.tables)}. {author}.")
     return lines
 
 

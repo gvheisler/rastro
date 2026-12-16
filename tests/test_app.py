@@ -6,7 +6,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from rastro.agent.run import Agent
-from rastro.app import chat, services
+from rastro.app import chart_view, chat, services
 from rastro.llm import LLMError
 from support import ScriptedLLM, call, say, sql
 
@@ -304,3 +304,46 @@ def test_values_keep_their_cents_and_use_the_brazilian_format(monkeypatch, reado
     shown = chat.table(answer)[0].to_html()
     assert all(f">{text}</td>" in shown for text in ("1.450.000,00", "38", "0,1234"))
     assert at.dataframe[0].value["valor"].tolist() == [1450000.0]
+
+
+BY_YEAR = "select ano, sum(valor_pago) as total from emendas group by ano order by ano"
+
+
+def test_a_chart_comes_with_the_table_and_the_sql(monkeypatch, readonly):
+    at = open_app(monkeypatch, readonly, sql(BY_YEAR), say("Segue por ano."))
+    ask(at, "Quanto foi pago por ano?")
+    assert not at.exception
+    assert len(at.get("vega_lite_chart")) == 1
+    assert "**Valor pago por ano**" in assistant_text(at)
+    assert len(at.dataframe) == 1
+    assert at.code
+
+
+def test_a_single_value_has_no_chart(monkeypatch, readonly):
+    at = open_app(
+        monkeypatch, readonly, sql("select sum(valor_pago) as t from emendas"), say("Segue.")
+    )
+    ask(at, "Quanto foi pago?")
+    assert not at.get("vega_lite_chart")
+    assert len(at.dataframe) == 1
+
+
+def test_a_chart_that_fails_to_draw_leaves_the_answer(monkeypatch, readonly):
+    def broken(*args, **kwargs):
+        raise ValueError("no chart")
+
+    monkeypatch.setattr(chart_view, "build_chart", broken)
+    at = open_app(monkeypatch, readonly, sql(BY_YEAR), say("Segue por ano."))
+    ask(at, "Quanto foi pago por ano?")
+    assert not at.exception
+    assert not at.get("vega_lite_chart")
+    assert len(at.dataframe) == 1
+
+
+def test_an_overview_shows_charts_and_says_no_model_wrote_it(monkeypatch, readonly):
+    at = open_app(monkeypatch, readonly)
+    ask(at, "Me dê um panorama de Santa Catarina")
+    assert not at.exception
+    assert len(at.metric) == 2
+    assert len(at.get("vega_lite_chart")) >= 2
+    assert any("consultas fixas, sem modelo" in c.value for c in at.caption)

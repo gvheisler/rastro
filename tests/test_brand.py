@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from rastro.app import brand
+from rastro.app import brand, chart_view
 
 ROOT = Path(__file__).parents[1]
 BRAND = ROOT / "docs" / "brand"
@@ -61,3 +61,25 @@ def test_the_logos_follow_the_theme(monkeypatch, theme, pattern):
     path = Path(brand.logo(pattern))
     assert path.is_file()
     assert (theme or "light") in path.name
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_the_chart_colours_are_the_tokens_of_each_theme(theme):
+    blocks = re.split(r'\[data-theme="dark"\] \{', brand.TOKENS, maxsplit=1)
+    names = dict(re.findall(r"(--[\w-]+): ([^;]+);", blocks[0]))
+    if theme == "dark":
+        names |= dict(re.findall(r"(--[\w-]+): ([^;]+);", blocks[1].split("}")[0]))
+
+    def token(name):
+        value = names[f"--{name}"]
+        while match := re.fullmatch(r"var\((--[\w-]+)\)", value):
+            value = names[match[1]]
+        return value.lower()
+
+    colours = chart_view.LIGHT if theme == "light" else chart_view.DARK
+    series = [token(f"chart-{n}") for n in (1, 2, 3, 4, 5, "other")]
+    assert list(colours.series) == series
+    assert colours.text == token("text-primary")
+    assert colours.secondary == token("text-secondary")
+    assert colours.surface == token("bg-surface")
+    assert (colours.grid, colours.axis) == (token("chart-grid"), token("chart-axis"))
