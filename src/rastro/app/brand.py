@@ -28,6 +28,11 @@ def theme() -> Theme | None:
     return kind if kind in ("light", "dark") else None
 
 
+def logo(pattern: str) -> str:
+    """Path of a file in the logos folder; {} stands for the visitor's theme."""
+    return str(BRAND_DIR / "logos" / pattern.format(theme() or "light"))
+
+
 def notice(kind: Kind, text: str) -> None:
     """A message box. The icon goes with the colour, which never carries the meaning alone."""
     box = {"info": st.info, "warning": st.warning, "error": st.error}[kind]

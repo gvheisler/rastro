@@ -50,3 +50,14 @@ def test_the_theme_picked_in_the_app_wins_over_the_system_one():
     assert ":root:root {\n  --bg-canvas: var(--papel-950);" in dark
     assert "@media (prefers-color-scheme" not in light
     assert "@media (prefers-color-scheme: dark)" in unknown
+
+
+@pytest.mark.parametrize("theme", ["light", "dark", None])
+@pytest.mark.parametrize(
+    "pattern", ["horizontal-{}.svg", "simbolo-{}.svg", "png/avatar-{}-128.png"]
+)
+def test_the_logos_follow_the_theme(monkeypatch, theme, pattern):
+    monkeypatch.setattr(brand, "theme", lambda: theme)
+    path = Path(brand.logo(pattern))
+    assert path.is_file()
+    assert (theme or "light") in path.name

@@ -8,6 +8,7 @@ import pandas as pd
 import psycopg
 import streamlit as st
 from pandas.io.formats.style import Styler
+from streamlit.delta_generator import DeltaGenerator
 
 from rastro.agent.record import AskContext
 from rastro.agent.run import Answer, Step, StepKind
@@ -73,10 +74,14 @@ def render(user: User) -> None:
     for number, answer in enumerate(answers):
         with st.chat_message("user"):
             st.markdown(answer.question)
-        with st.chat_message("assistant"):
+        with assistant_message():
             render_answer(answer, number, user)
     if question:
         ask(question, user, spec)
+
+
+def assistant_message() -> DeltaGenerator:
+    return st.chat_message("assistant", avatar=brand.logo("png/avatar-{}-128.png"))
 
 
 def choose(question: str) -> None:
@@ -222,7 +227,7 @@ def trace_markdown(steps: list[Step], *, running: bool) -> str:
 def ask(question: str, user: User, spec: ModelSpec) -> None:
     with st.chat_message("user"):
         st.markdown(question)
-    with st.chat_message("assistant"), admission(user, spec, question) as blocked:
+    with assistant_message(), admission(user, spec, question) as blocked:
         if blocked:
             brand.notice("warning", blocked)
             return

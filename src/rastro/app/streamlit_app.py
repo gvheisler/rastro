@@ -9,9 +9,10 @@ from rastro.app.access import User, require_user
 
 
 def main() -> None:
-    st.set_page_config(page_title="Rastro", page_icon=":material/travel_explore:")
+    st.set_page_config(page_title="Rastro", page_icon=brand.logo("png/favicon-light-64.png"))
     st.html(f"<style>{brand.page_style(brand.theme())}</style>")
     user = require_user()
+    st.logo(brand.logo("horizontal-{}.svg"), size="large", icon_image=brand.logo("simbolo-{}.svg"))
     st.navigation(pages(user)).run()
 
 

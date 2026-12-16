@@ -363,7 +363,10 @@ summary > span:has([data-testid="stExpanderIconSpinner"])::before {
     line-height: 20px;
 }
 
-/* Sidebar */
+/* Sidebar: the horizontal logo needs at least 120px of width */
+[data-testid="stSidebarHeader"] img {
+    height: 40px;
+}
 [data-testid="stSidebarNavLink"][aria-current="page"] {
     background: var(--bg-surface);
 }
