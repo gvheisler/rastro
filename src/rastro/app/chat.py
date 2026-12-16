@@ -11,7 +11,7 @@ from pandas.io.formats.style import Styler
 from streamlit.delta_generator import DeltaGenerator
 
 from rastro.agent.record import AskContext
-from rastro.agent.run import Answer, Step, StepKind
+from rastro.agent.run import FAILED_TEXT, Answer, Step, StepKind
 from rastro.app import brand, services
 from rastro.app.access import User, admission, is_free, render_account
 from rastro.llm import LLMError, ModelSpec
@@ -21,13 +21,27 @@ log = logging.getLogger(__name__)
 
 EXAMPLES = [
     "Quanto foi pago em emendas para Santa Catarina em cada ano?",
-    "Quais municípios tiveram mais valor pago em emendas em 2023?",
-    "Quais autores destinaram mais valor empenhado em 2024?",
-    "Quanto foi empenhado em transferências especiais em cada ano?",
+    "Quais municípios tiveram mais valor pago em emendas em 2024?",
     "Quanto Joinville recebeu em transferências especiais em 2025?",
-    "Quanto foi gasto em emendas desde 2020?",
+    "Qual a diferença entre o valor empenhado e o pago em 2023?",
 ]
-UNAVAILABLE = "Não consegui responder agora. Tente de novo ou escolha outro modelo."
+UNAVAILABLE = "Não consegui responder agora.\n\nTente de novo ou escolha outro modelo."
+DB_TIMEOUT_TEXT = (
+    "Não consegui consultar os dados agora.\n\n"
+    "O banco de dados não respondeu a tempo, então nenhum número foi calculado. Tente de novo em "
+    "alguns instantes. Se o erro voltar, a pergunta pode estar pedindo dados demais de uma vez: "
+    "experimente limitar a um ano ou a um município."
+)
+DB_DOWN_TEXT = (
+    "Não consegui me conectar ao banco de dados.\n\n"
+    "Nada foi consultado. Tente de novo em alguns minutos."
+)
+TABLE_LABEL = {
+    "convenios": "convênios",
+    "pagamentos_favorecidos": "pagamentos a favorecidos",
+    "transferencias_especiais": "transferências especiais",
+    "transferencias_especiais_empenhos": "empenhos de transferências especiais",
+}
 
 STEP_TEXT: dict[StepKind, tuple[str, str]] = {
     "understand": ("psychology", "Entendendo a pergunta e os dados"),
@@ -95,11 +109,15 @@ def reset() -> None:
 def render_masthead(*, compact: bool) -> None:
     with st.container(key="masthead-compact" if compact else "masthead"):
         st.title("Rastro", anchor=False)
-        if not compact:
-            st.caption(
-                "Pergunte em português para onde foi o dinheiro das emendas parlamentares "
-                "destinadas a Santa Catarina."
-            )
+        if compact:
+            st.caption("Pergunte para onde foi o dinheiro das emendas.")
+            return
+        st.subheader("Siga o rastro das emendas", anchor=False)
+        st.caption(
+            "Pergunte em português para onde foi o dinheiro das emendas parlamentares federais "
+            "destinadas a Santa Catarina. Eu consulto os dados públicos e respondo com a tabela, a "
+            "fonte e a consulta que usei, para você conferir cada número."
+        )
 
 
 def render_examples() -> None:
@@ -128,15 +146,35 @@ def render_sidebar(user: User, *, has_conversation: bool) -> ModelSpec | None:
             "do Transferegov. A resposta mostra a tabela com o resultado, a fonte e o SQL "
             "executado."
         )
-        st.markdown("### Aviso")
-        st.markdown(
-            "Projeto independente, sem vínculo com o TCE/SC, a ALESC, a CGU ou qualquer outro "
-            "órgão público. Os números vêm do Portal da Transparência e do Transferegov e não "
-            "implicam juízo sobre pessoas, empresas ou parlamentares."
-        )
+        st.markdown("### De onde vêm os dados")
+        st.markdown(data_notice())
         if user.session_id:
             render_account(user)
     return spec
+
+
+def data_notice() -> str:
+    """Where the numbers come from. Without the database the dates are left out."""
+    loaded = years = ""
+    try:
+        data = services.coverage()
+    except psycopg.Error:
+        log.warning("could not read the coverage", exc_info=True)
+    else:
+        loaded = (
+            f", carregados em {data.carregado_em:%d/%m/%Y}, de {data.ano_inicio} a {data.ano_fim}"
+        )
+        if data.ano_fim >= data.carregado_em.year:
+            years = (
+                f" {data.ano_fim} ainda está em andamento, então os valores desse ano podem mudar."
+            )
+    return (
+        f"Dados públicos do Portal da Transparência (CGU) e do Transferegov{loaded}.{years} Os "
+        "números mostram o que foi registrado e não indicam irregularidade de ninguém. Antes de "
+        "publicar um valor, confira na fonte oficial.\n\n"
+        "O Rastro é um projeto independente, sem vínculo com o TCE/SC, a ALESC, a CGU ou outro "
+        "órgão público."
+    )
 
 
 def pick_model(user: User) -> ModelSpec | None:
@@ -256,16 +294,36 @@ def ask(question: str, user: User, spec: ModelSpec) -> None:
             log.warning("could not answer", exc_info=True)
             # A dropped connection does not come back: the next question opens another.
             st.session_state.pop("agent", None)
-            brand.notice("error", error_text(UNAVAILABLE, str(error), user))
+            render_error(failure_text(error), str(error), user)
             return
         live.finish(answer)
         render_body(answer, len(st.session_state.answers), user)
     st.session_state.answers.append(answer)
 
 
-def error_text(text: str, detail: str | None, user: User) -> str:
+def failure_text(error: Exception) -> str:
+    match error:
+        case psycopg.errors.QueryCanceled():
+            return DB_TIMEOUT_TEXT
+        case psycopg.OperationalError():
+            return DB_DOWN_TEXT
+        case psycopg.Error():
+            return FAILED_TEXT
+    return UNAVAILABLE
+
+
+def render_error(text: str, detail: str | None, user: User) -> None:
     """Technical details only for the admin, and never with anything that looks like a key."""
-    return f"{text} ({redact(detail)})" if user.is_admin and detail else text
+    brand.notice("error", with_title(text))
+    if user.is_admin and detail:
+        with st.expander("Detalhes técnicos"):
+            st.code(redact(detail), language=None)
+
+
+def with_title(text: str) -> str:
+    """The first paragraph of the agent's fixed messages is a title."""
+    title, _, body = text.partition("\n\n")
+    return f"**{title}**\n\n{body}"
 
 
 def render_answer(answer: Answer, number: int, user: User) -> None:
@@ -295,23 +353,24 @@ def save_feedback(record_id: int, key: str) -> None:
 
 
 def render_body(answer: Answer, number: int, user: User) -> None:
-    if answer.error:
-        text = answer.text if user.is_admin else UNAVAILABLE
-        brand.notice("error", error_text(text, answer.error, user))
+    if answer.status == "failed":
+        text = UNAVAILABLE if answer.error and not user.is_admin else answer.text
+        render_error(text, answer.error, user)
         return
-    st.markdown(answer.text)
+    st.markdown(with_title(answer.text) if answer.status == "no_results" else answer.text)
     if answer.unverified_numbers:
         brand.notice(
             "warning",
-            "Estes valores do texto não aparecem no resultado da consulta, confira na tabela: "
-            + ", ".join(answer.unverified_numbers),
+            "**Estes valores do texto não aparecem no resultado da consulta.** Confira na tabela: "
+            + ", ".join(answer.unverified_numbers)
+            + ".",
         )
     if answer.unrequested_filters:
         brand.notice(
             "warning",
-            "A consulta aplicou filtros que a pergunta não pediu, então os valores podem estar "
-            "incompletos: "
-            + ", ".join(f"`{condition}`" for condition in answer.unrequested_filters),
+            "**Filtro que você não pediu.** A consulta considerou só "
+            + ", ".join(f"`{condition}`" for condition in answer.unrequested_filters)
+            + ", então o total pode estar incompleto.",
         )
     if answer.assumptions:
         brand.notice(
@@ -362,8 +421,8 @@ def decimal_places(values: pd.Series) -> int:
 
 def caption_lines(answer: Answer) -> list[str]:
     lines = [
-        f"Fonte: {source.fonte}, {source.arquivo} ({source.ano_inicio} a {source.ano_fim}), "
-        f"carregado em {source.carregado_em:%d/%m/%Y}"
+        f"Fonte: {source.fonte}, {TABLE_LABEL.get(source.tabela, source.tabela)} de "
+        f"{source.ano_inicio} a {source.ano_fim}, carregado em {source.carregado_em:%d/%m/%Y}."
         for source in answer.sources
     ]
     if answer.truncated:

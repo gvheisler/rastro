@@ -224,8 +224,10 @@ def test_a_guest_gets_a_generic_error_and_the_admin_a_redacted_one(site):
     at = site.admin()
     site.completions = [LLMError(failure)]
     ask(at, "Quantas emendas existem?")
-    assert "401" in at.error[0].value
-    assert SECRET not in at.error[0].value
+    assert "401" not in at.error[0].value
+    details = next(e for e in at.expander if e.label == "Detalhes técnicos")
+    assert "401" in details.code[0].value
+    assert SECRET not in everything(at)
 
 
 def test_logging_out_forgets_the_conversation(site):

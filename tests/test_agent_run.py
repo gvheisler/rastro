@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from rastro.agent.run import NO_RESULTS_TEXT, Agent, unverified_numbers
+from rastro.agent.run import Agent, no_results_text, unverified_numbers
 from rastro.llm import Completion, LLMError, ToolCall
 from support import ScriptedLLM, call, say, sql
 
@@ -85,7 +85,8 @@ def test_empty_results_become_not_found_never_a_number(readonly, query):
     agent, _ = agent_for(readonly, sql(query), say("Foram pagos R$ 999."))
     answer = agent.ask("Quanto em 1900?")
     assert answer.status == "no_results"
-    assert answer.text == NO_RESULTS_TEXT
+    assert answer.text == no_results_text(answer.period)
+    assert "{" not in answer.text and "{" not in no_results_text(None)
     assert "999" not in answer.text
 
 
