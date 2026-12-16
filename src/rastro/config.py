@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     # --- Agent -----------------------------------------------------------------------------
     agent_max_steps: int = 6
     # Earlier answered questions sent along with a new one, in the chat.
-    agent_context_turns: int = 3
+    agent_context_turns: int = 10
 
     # --- Web app and access ----------------------------------------------------------------
     # Two accounts. Hashes come from `rastro hash-password`; an account without one is off.
