@@ -29,6 +29,7 @@ EXAMPLES = [
     "Quais municípios tiveram mais valor pago em emendas em 2024?",
     "Quanto Joinville recebeu em transferências especiais em 2025?",
     "Qual a diferença entre o valor empenhado e o pago em 2023?",
+    "O que é uma emenda pix, e quais são as regras dela?",
 ]
 UNAVAILABLE = "Não consegui responder agora.\n\nTente de novo ou escolha outro modelo."
 DB_TIMEOUT_TEXT = (
@@ -66,6 +67,7 @@ STEP_TEXT: dict[StepKind, tuple[str, str]] = {
     "sql_error": ("build", "A consulta deu erro, corrigindo"),
     "answer": ("article", "Lendo o resultado e escrevendo a resposta"),
     "verify": ("fact_check", "Conferindo os números do texto"),
+    "law": ("gavel", "Procurando na legislação"),
 }
 FINAL_LABEL = {
     "answered": "Concluído em {seconds} · {steps}",
@@ -154,7 +156,8 @@ def render_sidebar(user: User, *, has_conversation: bool) -> ModelSpec | None:
             "Sua pergunta vira uma consulta SQL somente leitura sobre dados públicos de emendas "
             "parlamentares federais com destino a Santa Catarina e das transferências especiais "
             "do Transferegov. A resposta mostra a tabela com o resultado, a fonte e o SQL "
-            "executado."
+            "executado. Perguntas sobre regras e termos são respondidas com trechos da "
+            "Constituição e das leis, citados artigo por artigo."
         )
         st.markdown("### De onde vêm os dados")
         st.markdown(data_notice())
@@ -262,6 +265,8 @@ def trace_markdown(steps: list[Step], *, running: bool) -> str:
         text = f"**{label}**" if current else label
         if step.kind == "lookup" and step.detail:
             text += f": *{step.detail}*"
+        if step.kind == "law" and step.rows is not None:
+            text += f" ({step.rows} {'trecho' if step.rows == 1 else 'trechos'})"
         if step.kind == "answer" and step.rows is not None:
             text += f" ({step.rows} {'linha' if step.rows == 1 else 'linhas'})"
         if step.seconds >= 0.1:
@@ -375,6 +380,13 @@ def render_body(answer: Answer, number: int, user: User) -> None:
             + ", ".join(answer.unverified_numbers)
             + ".",
         )
+    if answer.unverified_citations:
+        brand.notice(
+            "warning",
+            "**Estes artigos citados não estão nos trechos consultados.** Confira na norma: "
+            + ", ".join(f"art. {a}" for a in answer.unverified_citations)
+            + ".",
+        )
     if answer.unrequested_filters:
         brand.notice(
             "warning",
@@ -388,6 +400,7 @@ def render_body(answer: Answer, number: int, user: User) -> None:
             "**Como interpretei a pergunta**\n\n" + "\n".join(f"- {a}" for a in answer.assumptions),
         )
     if not answer.sql:
+        render_passages(answer)
         render_feedback(answer)
         return
 
@@ -402,7 +415,24 @@ def render_body(answer: Answer, number: int, user: User) -> None:
     render_meta(answer, number)
     with st.expander("SQL executado"):
         st.code(answer.sql, language="sql")
+    render_passages(answer)
     render_feedback(answer)
+
+
+def render_passages(answer: Answer) -> None:
+    """The retrieved text of the norms, verbatim, so every citation can be checked."""
+    if not answer.passages:
+        return
+    with st.expander(f"Trechos das normas consultados ({len(answer.passages)})"):
+        for passage in answer.passages:
+            st.markdown(f"**[{passage.label}]({passage.url})**")
+            st.text(passage.text, width="stretch")
+    if not answer.sql:
+        st.caption(
+            f"Modelo: {answer.model}, {seconds_text(answer.latency_s)}{cost_text(answer)}. "
+            "Texto oficial das normas, que pode ter mudado depois da coleta. Não é parecer "
+            "jurídico."
+        )
 
 
 def render_panorama(answer: Answer, number: int) -> None:

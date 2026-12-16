@@ -15,6 +15,7 @@ from rastro.auth import Authenticator
 from rastro.config import Settings, get_settings
 from rastro.db import connect_readonly
 from rastro.llm import LLMClient, ModelCatalog, ModelSpec
+from rastro.rag import load_library
 from rastro.store.queries import Metrics
 from rastro.store.sessions import SessionStore
 
@@ -80,4 +81,5 @@ def new_agent(llm: LLMClient) -> Agent:
         connect_readonly(),
         max_steps=settings().agent_max_steps,
         recorder=build_recorder(settings()),
+        library=load_library(),
     )
