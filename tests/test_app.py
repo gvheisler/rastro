@@ -5,7 +5,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from rastro.agent.run import Agent
-from rastro.app import services
+from rastro.app import chat, services
 from rastro.llm import LLMError
 from support import ScriptedLLM, call, say, sql
 
@@ -234,3 +234,17 @@ def test_a_clear_question_shows_no_interpretation_note(monkeypatch, readonly):
     at = open_app(monkeypatch, readonly, sql("select count(*) as n from emendas"), say("ok"))
     ask(at, "Quantas emendas?")
     assert len(at.info) == 0
+
+
+def test_values_keep_their_cents_and_use_the_brazilian_format(monkeypatch, readonly):
+    at = open_app(
+        monkeypatch,
+        readonly,
+        sql("select 1450000.00 as valor, 38::numeric as n, 0.1234 as parte from fontes limit 1"),
+        say("ok"),
+    )
+    ask(at, "Quanto?")
+    answer = at.session_state.answers[0]
+    shown = chat.table(answer)[0].to_html()
+    assert all(f">{text}</td>" in shown for text in ("1.450.000,00", "38", "0,1234"))
+    assert at.dataframe[0].value["valor"].tolist() == [1450000.0]

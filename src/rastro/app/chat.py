@@ -7,10 +7,11 @@ from typing import Any
 import pandas as pd
 import psycopg
 import streamlit as st
+from pandas.io.formats.style import Styler
 
 from rastro.agent.record import AskContext
 from rastro.agent.run import Answer, Step, StepKind
-from rastro.app import services
+from rastro.app import brand, services
 from rastro.app.access import User, admission, is_free, render_account
 from rastro.llm import LLMError, ModelSpec
 from rastro.redact import redact
@@ -42,8 +43,8 @@ STEP_TEXT: dict[StepKind, tuple[str, str]] = {
     "verify": ("fact_check", "Conferindo os números do texto"),
 }
 FINAL_LABEL = {
-    "answered": "Concluído em {seconds}",
-    "no_results": "Concluído em {seconds}",
+    "answered": "Concluído em {seconds} · {steps}",
+    "no_results": "Concluído em {seconds} · {steps}",
     "clarification": "Falta um detalhe na pergunta",
     "refused": "Pedido recusado",
     "failed": "Não foi possível concluir",
@@ -65,7 +66,7 @@ def render(user: User) -> None:
     spec = render_sidebar(user, has_conversation=bool(answers or question))
     render_masthead(compact=bool(answers or question))
     if spec is None:
-        st.error("Nenhum modelo está disponível neste servidor.")
+        brand.notice("error", "Nenhum modelo está disponível neste servidor.")
         return
     if not answers and not question:
         render_examples()
@@ -113,7 +114,7 @@ def render_examples() -> None:
 def render_sidebar(user: User, *, has_conversation: bool) -> ModelSpec | None:
     with st.sidebar:
         if has_conversation:
-            st.button("Nova conversa", icon=":material/add:", on_click=reset, width="stretch")
+            st.button("Nova conversa", icon=":material/add:", on_click=reset, type="tertiary")
         spec = pick_model(user)
         st.markdown("### Como funciona")
         st.markdown(
@@ -188,7 +189,11 @@ def step_label(step: Step) -> str:
 
 
 def final_label(answer: Answer) -> str:
-    return FINAL_LABEL[answer.status].format(seconds=seconds_text(answer.latency_s))
+    count = len(answer.trace)
+    return FINAL_LABEL[answer.status].format(
+        seconds=seconds_text(answer.latency_s),
+        steps=f"{count} {'etapa' if count == 1 else 'etapas'}",
+    )
 
 
 def seconds_text(seconds: float) -> str:
@@ -200,7 +205,7 @@ def trace_markdown(steps: list[Step], *, running: bool) -> str:
     for index, step in enumerate(steps):
         icon, label = STEP_TEXT[step.kind]
         current = running and index == len(steps) - 1
-        color = "green" if current else "gray"
+        color = "primary" if current else "gray"
         text = f"**{label}**" if current else label
         if step.kind == "lookup" and step.detail:
             text += f": *{step.detail}*"
@@ -219,7 +224,7 @@ def ask(question: str, user: User, spec: ModelSpec) -> None:
         st.markdown(question)
     with st.chat_message("assistant"), admission(user, spec, question) as blocked:
         if blocked:
-            st.warning(blocked)
+            brand.notice("warning", blocked)
             return
         live = LiveTrace()
         turns = services.settings().agent_context_turns
@@ -246,7 +251,7 @@ def ask(question: str, user: User, spec: ModelSpec) -> None:
             log.warning("could not answer", exc_info=True)
             # A dropped connection does not come back: the next question opens another.
             st.session_state.pop("agent", None)
-            st.error(error_text(UNAVAILABLE, str(error), user))
+            brand.notice("error", error_text(UNAVAILABLE, str(error), user))
             return
         live.finish(answer)
         render_body(answer, len(st.session_state.answers), user)
@@ -287,24 +292,26 @@ def save_feedback(record_id: int, key: str) -> None:
 def render_body(answer: Answer, number: int, user: User) -> None:
     if answer.error:
         text = answer.text if user.is_admin else UNAVAILABLE
-        st.error(error_text(text, answer.error, user))
+        brand.notice("error", error_text(text, answer.error, user))
         return
     st.markdown(answer.text)
     if answer.unverified_numbers:
-        st.warning(
+        brand.notice(
+            "warning",
             "Estes valores do texto não aparecem no resultado da consulta, confira na tabela: "
-            + ", ".join(answer.unverified_numbers)
+            + ", ".join(answer.unverified_numbers),
         )
     if answer.unrequested_filters:
-        st.warning(
+        brand.notice(
+            "warning",
             "A consulta aplicou filtros que a pergunta não pediu, então os valores podem estar "
             "incompletos: "
-            + ", ".join(f"`{condition}`" for condition in answer.unrequested_filters)
+            + ", ".join(f"`{condition}`" for condition in answer.unrequested_filters),
         )
     if answer.assumptions:
-        st.info(
+        brand.notice(
+            "info",
             "**Como interpretei a pergunta**\n\n" + "\n".join(f"- {a}" for a in answer.assumptions),
-            icon=":material/lightbulb:",
         )
     if not answer.sql:
         render_feedback(answer)
@@ -320,19 +327,32 @@ def render_body(answer: Answer, number: int, user: User) -> None:
     render_feedback(answer)
 
 
-def table(answer: Answer) -> tuple[pd.DataFrame, dict[str, Any]]:
+def table(answer: Answer) -> tuple[Styler, dict[str, Any]]:
     frame = pd.DataFrame(answer.rows, columns=list(answer.columns))
-    config = {}
+    config, decimals = {}, {}
     for name in frame.columns:
         values = frame[name].dropna()
         if values.empty:
             continue
         if isinstance(values.iloc[0], Decimal):
+            decimals[name] = decimal_places(values)
             frame[name] = frame[name].astype(float)
-            config[name] = st.column_config.NumberColumn(format="localized")
+            config[name] = st.column_config.NumberColumn(alignment="right")
         elif isinstance(values.iloc[0], int):
-            config[name] = st.column_config.NumberColumn(format="%d")
-    return frame, config
+            config[name] = st.column_config.NumberColumn(format="%d", alignment="right")
+    styler = frame.style
+    for name, places in decimals.items():
+        styler = styler.format(
+            precision=places, decimal=",", thousands=".", na_rep="", subset=[name]
+        )
+    return styler, config
+
+
+def decimal_places(values: pd.Series) -> int:
+    """Cents for money; none for sums of whole numbers; more for shares, which are below 1."""
+    if all(value.as_tuple().exponent >= 0 for value in values):
+        return 0
+    return 2 if any(abs(value) >= 1 for value in values) else 4
 
 
 def caption_lines(answer: Answer) -> list[str]:
