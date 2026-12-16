@@ -224,3 +224,18 @@ def test_accounts_need_distinct_names(settings, store):
     assert Authenticator(off, store).enabled
     with pytest.raises(ValueError, match="no username"):
         Authenticator(settings.model_copy(update={"rastro_admin_user": " "}), store)
+
+
+def test_a_flood_of_made_up_usernames_locks_the_address():
+    class Store:
+        def recent_failures(self, name, ip, minutes):
+            return 0
+
+        def address_failures(self, ip, minutes):
+            return 1000
+
+        def log_event(self, *args, **kwargs):
+            pass
+
+    login = Authenticator(get_settings(), Store())
+    assert login.login("anyone", "secret", "10.0.0.1", None).status == "locked"

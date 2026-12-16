@@ -36,6 +36,8 @@ MAX_P = 16
 # count of failures and the next one, and a flood cannot hold 128 MiB per request.
 _LOGIN_LOCK = threading.Lock()
 LOGIN_WAIT_S = 20
+# Failures allowed from one address, as a multiple of the limit per username.
+ADDRESS_FACTOR = 3
 
 
 @dataclass(frozen=True)
@@ -132,7 +134,12 @@ class Authenticator:
         account, stored = self._accounts.get(key, (None, self._decoy))
         # Attempts are counted under one spelling, or "Admin" and "admin" would add up apart.
         name = account.username if account else key
-        if self._store.recent_failures(name, ip, self._lockout_min) >= self._max_attempts:
+        # The second limit stops a flood of made-up usernames, each of which would cost a hash.
+        if (
+            self._store.recent_failures(name, ip, self._lockout_min) >= self._max_attempts
+            or self._store.address_failures(ip, self._lockout_min)
+            >= self._max_attempts * ADDRESS_FACTOR
+        ):
             self._store.log_event("locked", username=name, ip=ip, user_agent=user_agent)
             return LoginResult("locked")
         if not verify_password(password, stored) or account is None:

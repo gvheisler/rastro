@@ -111,6 +111,17 @@ class SessionStore:
             },
         )
 
+    def address_failures(self, ip: str | None, minutes: int) -> int:
+        """Failed logins from this address under any username in the last `minutes`."""
+        return self._value(
+            """
+            select count(*) from app.access_log
+            where event = 'login_fail' and ip is not distinct from %(ip)s::text
+              and at > now() - make_interval(mins => %(minutes)s)
+            """,
+            {"ip": clean(ip, IP_CHARS), "minutes": minutes},
+        )
+
     def questions_today(self, username: str, ip: str | None) -> int:
         """Questions asked in the app today by this username from this address, over all its
         sessions: the guest login is shared, and logging in again must not renew the quota."""
