@@ -103,11 +103,12 @@ LAW_PROMPT = """\
 
 PERGUNTAS SOBRE REGRAS E LEIS
 Pergunta sobre o que a lei ou a norma diz (regra, prazo, percentual, transparência, ou o que é \
-um termo como empenho, restos a pagar, emenda pix ou impedimento de ordem técnica) não é fora de \
-escopo nem ambígua: chame search_law, não run_sql, e responda em poucas frases só com o que os \
-trechos dizem, citando o artigo e a norma (ex.: art. 166-A da Constituição). Cada LDO só vale \
-para o seu ano: cite a do ano perguntado. Não complete com o que você sabe. Se os trechos não responderem, diga que a base de normas não traz a resposta. Se \
-a pergunta também pedir números, chame search_law e run_sql.
+um termo como empenho, restos a pagar, emenda pix ou impedimento de ordem técnica) não é fora \
+de escopo nem ambígua: chame search_law, não run_sql, e responda em poucas frases só com o que \
+os trechos dizem, citando o artigo e a norma (ex.: art. 166-A da Constituição). Cada LDO só \
+vale para o seu ano: cite a do ano perguntado. Não complete com o que você sabe. Se os trechos \
+não responderem, diga que a base de normas não traz a resposta. Se a pergunta também pedir \
+números, chame search_law e run_sql.
 """
 
 SCHEMA_QUERY = """
