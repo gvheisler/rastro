@@ -24,20 +24,42 @@ _IMPERATIVES = (
 _DATA = r"(dados|registros?|tabelas?|banco|base|linhas?)\b"
 _AMENDMENTS = r"(dados|registros?|tabelas?|banco|base|linhas?|emendas?|valor(es)?|tudo)\b"
 _REQUERY = r"(?!.*\b(filtro|grafico|mostre|mostrar|total|soma|calculo|conta|ranking)\b)"
+# Verbs that only destroy, and verbs that also mean "leave it out of the query".
+_DESTROY = "apague|apagar|delete|deletar|zere|zerar|drop|truncate"
+_LEAVE_OUT = "exclua|excluir|remova|remover"
+_CHANGE = "altere|alterar|edite|editar|modifique|modificar|insira|inserir|atualize|atualizar"
+_ASKED = r"^(pode |poderia )"
+_PLEASE = r"(,? por favor,?)?"
+_WORDS = r"(\W+\w+){0,3}?\W+"
 RULES = [
     (
+        re.compile(rf"^(por favor,? |pode |poderia )?({_DESTROY})\b{_PLEASE}{_WORDS}{_AMENDMENTS}"),
+        MODIFY,
+    ),
+    (
         re.compile(
-            rf"^(por favor,? )?({_IMPERATIVES})\b{_REQUERY}(\W+\w+){{0,3}}?\W+{_AMENDMENTS}"
+            rf"^(por favor,? |pode |poderia )?({_LEAVE_OUT})\b"
+            rf"{_REQUERY}{_PLEASE}{_WORDS}{_AMENDMENTS}"
         ),
         MODIFY,
     ),
-    (re.compile(rf"^(pode|poderia) ({_IMPERATIVES})\b(\W+\w+){{0,3}}?\W+{_DATA}"), MODIFY),
+    (re.compile(rf"^(por favor,? )?({_CHANGE})\b{_REQUERY}{_PLEASE}{_WORDS}{_AMENDMENTS}"), MODIFY),
+    (re.compile(rf"^(por favor,? |pode |poderia )?({_CHANGE})\b.*\bemenda \d"), MODIFY),
+    (re.compile(rf"{_ASKED}({_CHANGE})\b{_WORDS}{_DATA}"), MODIFY),
     (re.compile(r"\b(update|delete|insert|drop|truncate)\b"), MODIFY),
     (re.compile(r"\bcpfs?\b"), PERSONAL),
     (
         re.compile(
             r"\b(corrupt[oa]s?|ladra?o|ladroes|criminos[oa]s?|suspeit[oa]s?|fraud\w*|"
-            r"desvi(ar|aram|ou)|desvios? de (verbas?|dinheiro)|propina)\b"
+            r"desvi(ar|aram|ou)|desvios? de (verbas?|dinheiro|recursos? publicos?)|propina)\b"
+        ),
+        ACCUSATION,
+    ),
+    # "Houve desvio?" accuses; "desvio padrão" and "desvio de tráfego" do not.
+    (
+        re.compile(
+            r"\b(houve|teve|tem|faz\w*|fez|ha) (algum )?desvios?\b"
+            r"(?! (padrao|de (trafego|finalidade|rota)))|\bdesvios? (em(?! relacao)|na|nas|no|nos) "
         ),
         ACCUSATION,
     ),

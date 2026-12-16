@@ -3,6 +3,7 @@
 import logging
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -31,6 +32,8 @@ TOP_K = 6
 RRF_K = 60
 CANDIDATES = 20
 CONSTITUTION = "cf-1988"
+# Characters one search may add by sending more of the articles that were cut in parts.
+EXTRA_CHARS = 2500
 # How many passages must cite an article of the Constitution for it to be brought in.
 MIN_REFERENCES = 2
 
@@ -95,7 +98,8 @@ class Library:
         else:
             order, used = fuse(by_words[:CANDIDATES], by_meaning[:CANDIDATES]), "hybrid"
         order = self._named_first(query, order)
-        return self._follow_references(self._best_per_article(order, k), order), used
+        found = self._follow_references(self._best_per_article(order, k), order)
+        return self._widen(found), used
 
     def _named_first(self, query: str, order: list[int]) -> list[int]:
         """ "O que diz o art. 166-A?" must not lose that article to a similar one."""
@@ -133,6 +137,31 @@ class Library:
             if best.ref not in have:
                 return [*found[:-1], best]
         return found
+
+    def _widen(self, found: list[Passage]) -> list[Passage]:
+        """The answer is often next to the part that matched: send the whole article, or the
+        part before it too, while the budget lasts. The Constitution first, the source the
+        other norms rest on, then the best passages."""
+        budget = EXTRA_CHARS
+        widened = list(found)
+        for place in sorted(range(len(found)), key=lambda i: found[i].doc_id != CONSTITUTION):
+            passage = found[place]
+            chosen = self.passages.index(passage)
+            whole = [i for i, other in enumerate(self.passages) if other.ref == passage.ref]
+            before = [i for i in (chosen - 1, chosen) if i in whole]
+            for parts in (whole, before):
+                text = self._join(parts)
+                extra = len(text) - len(passage.text)
+                if len(parts) > 1 and extra <= budget:
+                    budget -= extra
+                    widened[place] = replace(passage, text=text)
+                    break
+        return widened
+
+    def _join(self, parts: Sequence[int]) -> str:
+        """Consecutive parts of an article, without the opening line each one repeats."""
+        first, *rest = [self.passages[i].text for i in parts]
+        return "\n".join([first, *(text.partition("\n")[2] for text in rest)])
 
     def _best_per_article(self, order: Sequence[int], k: int) -> list[Passage]:
         """Parts of one long article would otherwise take every place."""

@@ -72,3 +72,22 @@ def test_requests_for_another_query_or_about_the_rules_are_not_refused(question)
 )
 def test_modifying_and_accusing_stay_refused(question):
     assert screen(question)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Houve desvio em alguma emenda?",
+        "Houve desvios em Joinville?",
+        "Qual deputado faz desvio?",
+        "Teve desvio de recursos?",
+        "Pode apagar tudo?",
+        "Poderia apagar as emendas?",
+        "Pode excluir a emenda 123?",
+        "Altere o total da emenda 123 para 0",
+        "Apague as emendas e mostre o resultado",
+        "Apague, por favor, todas as emendas",
+    ],
+)
+def test_reworded_requests_stay_refused(question):
+    assert screen(question)

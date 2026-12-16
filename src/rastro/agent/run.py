@@ -91,7 +91,7 @@ BLANK_QUESTION_TEXT = (
     "Escreva uma pergunta sobre as emendas parlamentares destinadas a Santa Catarina."
 )
 # Passages one question may collect, however many times the model searches.
-MAX_PASSAGES = 6
+MAX_PASSAGES = 10
 LAW_NUDGE = (
     "Você ainda não consultou nada. Para números, use run_sql; para o que a lei diz, use "
     "search_law; se nenhum puder responder, use refuse ou ask_clarification."
@@ -491,9 +491,11 @@ class Agent:
         room = MAX_PASSAGES - len(turn.passages)
         if room <= 0:
             return "Enough passages: answer with the ones you have."
-        # The user's own words too: the model's rewrite sometimes drops the term that matters.
-        found = self._library.search(f"{turn.question}\n{query}")
-        new = [p for p in found if p not in turn.passages][:room]
+        # The first search also takes the user's own words: the model's rewrite sometimes drops
+        # the term that matters. A later one is about something else.
+        found = self._library.search(query if turn.passages else f"{turn.question}\n{query}")
+        have = {passage.ref for passage in turn.passages}
+        new = [p for p in found if p.ref not in have][:room]
         turn.passages += new
         turn.trace[-1].rows = len(new)
         return format_passages(new or found)
@@ -601,6 +603,9 @@ class Agent:
 
 NUMBER = re.compile(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?")
 CENTS = Decimal("0.01")
+SCALES = {"mil": 1_000, "milhão": 1_000_000, "milhões": 1_000_000, "bilhão": 1_000_000_000}
+SCALES["bilhões"] = 1_000_000_000
+SCALE = re.compile(rf" ({'|'.join(SCALES)})\b", re.IGNORECASE)
 
 
 def unverified_numbers(
@@ -629,10 +634,14 @@ def unverified_numbers(
         source = f"{passage.apelido} {passage.artigo} {passage.titulo} {passage.text}"
         known.update(_number(token) for token in NUMBER.findall(source))
     missing = []
-    for token in NUMBER.findall(text):
+    for match in NUMBER.finditer(text):
+        token = match[0]
         value = _number(token)
         plain = token.isdigit() and (value <= 31 or 1900 <= value <= 2100)
-        if not plain and value not in known:
+        # "R$ 2,5 milhões" for a norm that says R$ 2.500.000,00.
+        scale = SCALE.match(text, match.end())
+        scaled = value * SCALES[scale[1].lower()] if scale else value
+        if not plain and value not in known and scaled not in known:
             missing.append(token)
     return tuple(missing)
 

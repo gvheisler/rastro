@@ -6,10 +6,10 @@ from collections.abc import Sequence
 from rastro.rag.corpus import Passage
 
 _ARTICLE = r"\d+(?:\.\d{3})*(?:\s?[º°]|o\b)?(?:-[A-Z]\b)?"
-_CITATION = re.compile(
-    rf"\b(?:arts?\.|artigos?)\s*({_ARTICLE}(?:(?:\s*,\s*|\s+e\s+|\s+a\s+)(?:arts?\.\s*)?{_ARTICLE})*)",
-    re.IGNORECASE,
-)
+# "art. 166-A, 70% das transferências": the 70 is not a second article.
+_NOT_A_QUANTITY = r"(?!\d+(?:[.,]\d+)*\s*(?:%|por cento|dias|meses|anos|mil))"
+_MORE = rf"(?:\s*,\s*|\s+e\s+|\s+a\s+)(?:arts?\.\s*)?{_NOT_A_QUANTITY}{_ARTICLE}"
+_CITATION = re.compile(rf"\b(?:arts?\.|artigos?)\s*({_ARTICLE}(?:{_MORE})*)", re.IGNORECASE)
 
 
 _OF_THE_CONSTITUTION = re.compile(

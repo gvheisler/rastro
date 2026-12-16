@@ -234,3 +234,33 @@ def test_every_passage_of_the_corpus_fits_the_context():
     assert all(len(p.text) <= 1200 for p in passages)
     assert all(p.url.startswith("https://") for p in passages)
     assert isinstance(passages, list) and all(isinstance(p, Passage) for p in passages)
+
+
+def test_a_long_article_reaches_the_model_whole_when_it_fits():
+    body = "\n".join(["Art. 9º Abertura."] + [f"inciso {n} " + "texto " * 40 for n in range(9)])
+    parts = [
+        Passage("n", "NT", "t", "https://x", "Art. 9º", chunk)
+        for chunk in split_article(body, limit=600)
+    ]
+    [found] = Library(parts).search("inciso 8")
+    assert "inciso 0" in found.text and "inciso 8" in found.text
+    assert found.text.count("Art. 9º Abertura.") == 1
+
+
+def test_a_second_search_brings_new_passages(readonly, passages):
+    many = [Passage("n", "NT", "t", "https://x", f"Art. {n}º", "empenho") for n in range(1, 7)] + [
+        Passage("n", "NT", "t", "https://x", "Art. 8º", "restos")
+    ]
+    agent, llm = agent_with_law(readonly, many, law("empenho"), law("restos"), say("ok"))
+    answer = agent.ask("empenho")
+    assert "n#Art. 8º" in [p.ref for p in answer.passages]
+
+
+def test_a_percentage_after_an_article_is_not_an_article():
+    assert cited_articles("Pelo art. 166-A, 70% das transferências") == ["166-A"]
+
+
+def test_amounts_written_in_words_are_checked_in_full(passages):
+    norm = [Passage("n", "NT", "t", "https://x", "Art. 1º", "até R$ 2.500.000,00")]
+    assert unverified_numbers("até R$ 2,5 milhões", (), norm) == ()
+    assert unverified_numbers("até R$ 3,5 milhões", (), norm) == ("3,5",)

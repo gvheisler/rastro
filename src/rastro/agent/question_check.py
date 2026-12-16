@@ -21,7 +21,10 @@ RELATIVE_YEAR = re.compile(
 )
 # "depois de 2020" is ano >= 2021, and "de 2021 a 2024" may be written year by year.
 NEIGHBOUR_YEAR = re.compile(r"\b(depois|apos|antes|posterior|anterior)")
-YEAR_RANGE = re.compile(r"\b((19|20)\d\d)\s*(a|ate|e|-)\s*((19|20)\d\d)\b")
+# "de 2021 a 2024" and "entre 2021 e 2024"; "em 2021 e 2024" names two years only.
+YEAR_RANGE = re.compile(
+    r"\b(?:((?:19|20)\d\d)\s*(?:a|ate|-)\s*|entre ((?:19|20)\d\d) e )((?:19|20)\d\d)\b"
+)
 VALUE_LABELS = {
     "valor_pago": "o valor pago",
     "valor_empenhado": "o valor empenhado",
@@ -244,7 +247,7 @@ def _asked_years(used: set[int], text: str) -> set[int]:
     if NEIGHBOUR_YEAR.search(text):
         asked |= {year for year in used if str(year - 1) in text or str(year + 1) in text}
     for match in YEAR_RANGE.finditer(text):
-        first, last = int(match[1]), int(match[4])
+        first, last = int(match[1] or match[2]), int(match[3])
         asked |= {year for year in used if first <= year <= last}
     return asked
 

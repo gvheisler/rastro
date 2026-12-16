@@ -1,6 +1,7 @@
 """The chat page: model picker, conversation, live steps and the answers."""
 
 import logging
+import re
 from dataclasses import replace
 from decimal import Decimal
 from typing import Any
@@ -340,7 +341,7 @@ def render_error(text: str, detail: str | None, user: User) -> None:
 
 def without_images(text: str) -> str:
     """Model text must not make the browser fetch an address: images become plain links."""
-    return text.replace("![", "[")
+    return re.sub(r"!+\[", "[", text)
 
 
 def with_title(text: str) -> str:

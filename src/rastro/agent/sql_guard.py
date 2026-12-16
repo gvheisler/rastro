@@ -19,6 +19,7 @@ ALLOWED_TABLES = (
 )
 ALLOWED_FUNCTIONS = frozenset({"unaccent", "similarity", "age", "make_date"})
 MAX_ROWS = 200
+MAX_PAD = 100
 
 _FORBIDDEN = (
     exp.Insert,
@@ -45,7 +46,6 @@ _FORBIDDEN_FUNCTIONS = (
     exp.SessionUser,
     exp.ExplodingGenerateSeries,
     exp.Format,
-    exp.Pad,
     exp.Repeat,
     exp.Space,
 )
@@ -117,6 +117,16 @@ def _check_tables(root: exp.Expression) -> tuple[str, ...]:
 
 
 def _check_functions(root: exp.Expression) -> None:
+    # lpad(codigo, 7, '0') is fine; a length that is large or computed is not.
+    for pad in root.find_all(exp.Pad):
+        length = pad.args.get("expression")
+        if not (isinstance(length, exp.Literal) and length.is_int and int(length.name) <= MAX_PAD):
+            raise GuardError(f"lpad and rpad take a length of at most {MAX_PAD}.")
+    # Each replace can multiply the size of the one inside it.
+    for node in root.find_all(exp.Replace):
+        inner = node.this.find(exp.Replace) if node.this else None
+        if inner is not None and inner.this and inner.this.find(exp.Replace):
+            raise GuardError("Too many nested replace calls.")
     for node in root.find_all(*_FORBIDDEN_FUNCTIONS):
         raise GuardError(f"Function '{node.sql_name().lower()}' is not allowed.")
     # regclass, regrole and the like turn numbers into names from the system catalogs.

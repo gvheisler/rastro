@@ -166,3 +166,11 @@ def test_a_cte_cannot_lend_its_name_to_a_system_view():
 def test_server_details_and_oversized_values_are_blocked(query):
     with pytest.raises(GuardError):
         guard_sql(query)
+
+
+def test_short_padding_is_allowed_and_stacked_replace_is_not():
+    guard_sql("select lpad(codigo_emenda, 12, '0') from emendas")
+    with pytest.raises(GuardError):
+        guard_sql(
+            "select replace(replace(replace(autor,'a','aaaa'),'a','aaaa'),'a','b') from emendas"
+        )
