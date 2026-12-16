@@ -122,6 +122,8 @@ public = true
 | OpenRouter | API compatível com a da OpenAI; uma chave para modelos de vários fornecedores |
 | Anthropic (Claude) | SDK oficial, com cache do prompt |
 
+Os modelos Claude usam a chave da Anthropic e, se ela falhar, o OpenRouter. Cada um tem um campo `fallback` que aponta para o mesmo modelo no OpenRouter (`claude-sonnet` → `claude-sonnet-or`, marcado `listed = false` para não aparecer na lista de escolha). Se a API da Anthropic estiver fora do ar ou sobrecarregada, recusar a chave ou estiver sem crédito, a pergunta é respondida pela reserva e a Anthropic fica um minuto de lado, para as perguntas seguintes não esperarem a falha. Pedidos malformados (que a reserva também recusaria) não passam para ela. Sem `ANTHROPIC_API_KEY`, os Claude saem direto pelo OpenRouter. A resposta mostra "(reserva)" no modelo, e o banco guarda o `model_id` pedido com o `provider` que respondeu. A reserva custa bem mais, porque o cliente do OpenRouter não marca o cache do prompt: medimos US$ 0,051 por pergunta no Sonnet, contra cerca de US$ 0,005 pela Anthropic. Os modelos que não são Claude já usam o OpenRouter.
+
 Qualquer outro servidor compatível com a API da OpenAI (vLLM, Groq) entra como um bloco `[providers.nome]` com `base_url` e `api_key_env`. Um protocolo diferente pede uma classe com `model` e `complete(messages, tools)`, como as de [`src/rastro/llm/`](src/rastro/llm/).
 
 ```
@@ -136,6 +138,15 @@ uv run rastro bench --questions perguntas.txt --models qwen3-local,claude-haiku 
 ```
 
 O `bench` mede tempo, tokens, custo, erros de SQL e quantas perguntas tiveram resposta. Ele não diz se a resposta está certa.
+
+Para saber se está certa, o `gold` faz as perguntas de [`bench/ouro_dev.toml`](bench/ouro_dev.toml) (15 de dados e 6 recusas, cada uma com um SQL de referência) e confere o resultado que o agente obteve contra o do SQL de referência, no banco de agora:
+
+```
+uv run rastro gold --models claude-sonnet,deepseek-flash --runs 3 --tag teste --csv teste.csv
+uv run rastro gold-report teste.csv --md metricas.md
+```
+
+Ele mostra acerto, tempo (p50 e p95), tokens de entrada, de cache e de saída, custo e o provedor que respondeu. Esse conjunto é de desenvolvimento: as perguntas já foram vistas durante o ajuste do prompt, então o acerto serve para comparar modelos e não como medida de qualidade em perguntas novas. Os resultados de 2026-12-16 estão em [`docs/metricas/`](docs/metricas/).
 
 `make model` cria o modelo local `rastro-sql` a partir do [`Modelfile`](Modelfile): o `qwen3:8b` com contexto de 8192 tokens, porque o prompt com o esquema não cabe no contexto padrão do Ollama. Ele roda numa GPU de 8 GB com parte na CPU. O prompt e as verificações foram ajustados para ele.
 
@@ -210,9 +221,9 @@ As colunas de cada tabela estão em [`docs/data-dictionary.md`](docs/data-dictio
 
 - O agente pode errar. A consulta e a tabela acompanham cada resposta para que o erro apareça; confira o SQL antes de usar um número.
 - Quando o modelo faz mais de uma consulta para responder, a tela mostra o SQL e a tabela só da última.
-- Ainda não há avaliação com perguntas e gabarito, então não existe uma taxa de acerto medida para publicar.
+- Ainda não há uma avaliação formal, com perguntas e gabaritos separados do ajuste do prompt. A taxa de acerto que existe é a do [conjunto de desenvolvimento](docs/metricas/2026-12-16.md), que é otimista.
 - A reconciliação dos valores com o painel do TCE/SC ainda não foi feita.
-- O modelo local e os do OpenRouter já rodaram de verdade, em testes de desenvolvimento. Os clientes da OpenAI e do Claude só têm testes com respostas simuladas.
+- O modelo local, os do OpenRouter e os Claude já rodaram de verdade, em testes de desenvolvimento. Os clientes da OpenAI só têm testes com respostas simuladas.
 - O custo exibido é aproximado: usa o valor informado pelo provedor ou o preço do `models.toml`.
 - O escopo é Santa Catarina: emendas federais do Portal da Transparência e transferências especiais do Transferegov. Emendas estaduais (ALESC) ficam de fora.
 
