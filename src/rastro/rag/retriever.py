@@ -1,13 +1,14 @@
 """Search the corpus by words (BM25), by meaning (embeddings) or both (rank fusion)."""
 
 import logging
+from collections import Counter
 from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
 from rastro.config import OLLAMA_BASE_URL, get_settings
-from rastro.rag.citations import cited_articles
+from rastro.rag.citations import cited_articles, constitution_references
 from rastro.rag.corpus import CORPUS_DIR, Passage, load_passages
 from rastro.rag.dense import (
     BATCH,
@@ -29,6 +30,9 @@ TOP_K = 6
 # Reciprocal rank fusion: how much each list contributes, and from how deep.
 RRF_K = 60
 CANDIDATES = 20
+CONSTITUTION = "cf-1988"
+# How many passages must cite an article of the Constitution for it to be brought in.
+MIN_REFERENCES = 2
 
 
 class Library:
@@ -90,7 +94,8 @@ class Library:
             order, used = by_meaning, "dense"
         else:
             order, used = fuse(by_words[:CANDIDATES], by_meaning[:CANDIDATES]), "hybrid"
-        return self._best_per_article(self._named_first(query, order), k), used
+        order = self._named_first(query, order)
+        return self._follow_references(self._best_per_article(order, k), order), used
 
     def _named_first(self, query: str, order: list[int]) -> list[int]:
         """ "O que diz o art. 166-A?" must not lose that article to a similar one."""
@@ -105,6 +110,29 @@ class Library:
         position = {index: place for place, index in enumerate(order)}
         matches.sort(key=lambda index: position.get(index, len(order)))
         return [*matches, *(index for index in order if index not in matches)]
+
+    def _follow_references(self, found: list[Passage], order: list[int]) -> list[Passage]:
+        """Norms built on an article of the Constitution say so: when enough of the passages
+        cite one that was not found, it takes the last place."""
+        counts = Counter(
+            number for passage in found for number in constitution_references(passage.text)
+        )
+        have = {passage.ref for passage in found}
+        for number, times in counts.most_common():
+            if times < MIN_REFERENCES:
+                break
+            position = {index: place for place, index in enumerate(order)}
+            matches = [
+                index
+                for index, passage in enumerate(self.passages)
+                if passage.doc_id == CONSTITUTION and number in cited_articles(passage.artigo)
+            ]
+            if not matches:
+                continue
+            best = self.passages[min(matches, key=lambda i: position.get(i, len(order)))]
+            if best.ref not in have:
+                return [*found[:-1], best]
+        return found
 
     def _best_per_article(self, order: Sequence[int], k: int) -> list[Passage]:
         """Parts of one long article would otherwise take every place."""

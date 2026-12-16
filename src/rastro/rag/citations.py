@@ -12,6 +12,16 @@ _CITATION = re.compile(
 )
 
 
+_OF_THE_CONSTITUTION = re.compile(
+    r"\bart(?:\.|igo)\s*(\d+(?:-[A-Z]\b)?)(?:(?!\bart)[^.;]){0,80}?\bConstitui", re.IGNORECASE
+)
+
+
+def constitution_references(text: str) -> set[str]:
+    """Articles of the Constitution this text is built on: "art. 166-A da Constituição"."""
+    return {number.upper() for number in _OF_THE_CONSTITUTION.findall(text)}
+
+
 def cited_articles(text: str) -> list[str]:
     """Article numbers written after "art." or "artigo", as "166-A" or "58"."""
     found: dict[str, None] = {}

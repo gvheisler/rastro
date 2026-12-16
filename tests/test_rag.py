@@ -89,6 +89,19 @@ def test_one_long_article_takes_one_place(passages):
     assert len(Library(parts + passages[1:]).search("empenho", k=3)) == 1
 
 
+def test_the_article_that_the_passages_are_built_on_is_brought_in():
+    def part(doc, artigo, text):
+        return Passage(doc, doc, "t", "https://x", artigo, text)
+
+    norms = [
+        part("lei", f"Art. {n}º", "empenho do art. 166-A da Constituição Federal") for n in (1, 2)
+    ]
+    norms.append(part("lei", "Art. 3º", "empenho"))
+    constitution = part("cf-1988", "Art. 166-A", "Emendas individuais.")
+    found = Library([*norms, constitution]).search("empenho", k=3)
+    assert [p.ref for p in found] == ["lei#Art. 3º", "lei#Art. 1º", "cf-1988#Art. 166-A"]
+
+
 def test_rank_fusion_prefers_what_both_lists_rank_well():
     assert fuse([0, 1, 2], [1, 3, 0])[:2] == [1, 0]
 
