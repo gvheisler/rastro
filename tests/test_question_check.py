@@ -1,7 +1,9 @@
 import pytest
 
 from rastro.agent.question_check import (
+    counts_rows_of_emendas,
     misplaced_municipal_payment,
+    unlabelled_totals,
     unrequested_filters,
     unrequested_values,
     value_assumption,
@@ -241,3 +243,47 @@ def test_the_source_of_the_municipality_is_not_filtered_unless_asked():
     query = "select sum(valor_pago) from valores_por_municipio where metodo = 'publicado'"
     assert unrequested_filters(query, "Quanto foi pago por município?") == ["metodo = 'publicado'"]
     assert unrequested_filters(query, "Só o que o Portal publicou por método") == []
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        (
+            "select sum(valor_pago) as pago_2023 from emendas where ano = 2023 "
+            "union select sum(valor_pago) as pago_2022 from emendas where ano = 2022",
+            True,
+        ),
+        (
+            "select * from (select count(*) as n from emendas union all "
+            "select count(*) from convenios) q",
+            True,
+        ),
+        (
+            "select 2023 as ano, sum(valor_pago) as t from emendas where ano = 2023 "
+            "union all select 2022, sum(valor_pago) from emendas where ano = 2022",
+            False,
+        ),
+        ("select municipio from emendas union select municipio from convenios", False),
+        ("select ano, sum(valor_pago) from emendas group by ano", False),
+        ("select sum(valor_pago from", False),
+    ],
+)
+def test_totals_joined_by_union_need_a_label(query, expected):
+    assert unlabelled_totals(query) is expected
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("select count(*) from emendas", True),
+        ("select autor, count(codigo_emenda) from emendas group by autor", True),
+        ("select count(distinct codigo_emenda) from emendas", False),
+        ("select count(*) from convenios", False),
+        ("select count(*) from (select distinct codigo_emenda from emendas) q", False),
+        ("select ano, sum(valor_pago) from emendas group by ano", False),
+        ("select count(* from emendas", False),
+    ],
+)
+def test_counting_the_rows_of_emendas_is_not_counting_amendments(query, expected):
+    assert counts_rows_of_emendas(query, "Quantas emendas existem?") is expected
+    assert not counts_rows_of_emendas(query, "Quantas linhas existem?")

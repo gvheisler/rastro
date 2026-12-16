@@ -7,7 +7,7 @@ from rastro.agent.run import Agent, Answer
 from rastro.llm import ModelSpec
 from support import ScriptedLLM, say, sql
 
-COUNT = "select count(*) from emendas"
+COUNT = "select count(distinct codigo_emenda) from emendas"
 
 
 def test_texts_are_left_out_without_consent(readonly, tmp_path):

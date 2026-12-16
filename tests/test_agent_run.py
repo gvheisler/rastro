@@ -37,7 +37,9 @@ def test_answer_carries_text_sql_rows_tables_and_sources(readonly):
 
 
 def test_system_prompt_comes_from_the_database_and_result_goes_back_to_the_model(readonly):
-    agent, llm = agent_for(readonly, sql("select count(*) as n from emendas"), say("ok"))
+    agent, llm = agent_for(
+        readonly, sql("select count(distinct codigo_emenda) as n from emendas"), say("ok")
+    )
     agent.ask("Quantas linhas?")
     first, second = llm.calls
     assert first[0]["role"] == "system" and "Tabela emendas" in first[0]["content"]
@@ -51,21 +53,23 @@ def test_blocked_queries_are_explained_to_the_model_and_never_run(readonly):
     agent, llm = agent_for(
         readonly,
         sql("delete from emendas"),
-        sql("select count(*) from emendas"),
+        sql("select count(distinct codigo_emenda) from emendas"),
         say("feito"),
     )
     answer = agent.ask("Quantas emendas há?")
     assert answer.status == "answered"
     assert answer.guard_blocks == 1
     assert "blocked" in llm.calls[1][-1]["content"].lower()
-    assert readonly.execute("select count(*) from mart.emendas").fetchone()[0] > 0
+    assert (
+        readonly.execute("select count(distinct codigo_emenda) from mart.emendas").fetchone()[0] > 0
+    )
 
 
 def test_database_errors_are_fed_back_so_the_model_can_retry(readonly):
     agent, llm = agent_for(
         readonly,
         sql("select coluna_errada from emendas"),
-        sql("select count(*) from emendas"),
+        sql("select count(distinct codigo_emenda) from emendas"),
         say("feito"),
     )
     answer = agent.ask("Quantas?")
@@ -92,7 +96,9 @@ def test_empty_results_become_not_found_never_a_number(readonly, query):
 
 def test_zero_is_a_real_answer(readonly):
     agent, _ = agent_for(
-        readonly, sql("select count(*) from emendas where ano = 1900"), say("Nenhuma emenda.")
+        readonly,
+        sql("select count(distinct codigo_emenda) from emendas where ano = 1900"),
+        say("Nenhuma emenda."),
     )
     answer = agent.ask("Quantas emendas em 1900?")
     assert answer.status == "answered"
@@ -150,7 +156,9 @@ def test_no_value_note_when_the_question_names_the_value(readonly):
 
 
 def test_a_clear_question_has_no_assumptions(readonly):
-    agent, _ = agent_for(readonly, sql("select count(*) as n from emendas"), say("ok"))
+    agent, _ = agent_for(
+        readonly, sql("select count(distinct codigo_emenda) as n from emendas"), say("ok")
+    )
     assert agent.ask("Quantas emendas há?").assumptions == ()
 
 
@@ -166,7 +174,10 @@ def test_refusal_ends_the_turn_without_running_sql(readonly):
 
 def test_answering_without_querying_is_challenged_once(readonly):
     agent, llm = agent_for(
-        readonly, say("Foram R$ 1 milhão."), sql("select count(*) from emendas"), say("ok")
+        readonly,
+        say("Foram R$ 1 milhão."),
+        sql("select count(distinct codigo_emenda) from emendas"),
+        say("ok"),
     )
     answer = agent.ask("Quanto?")
     assert answer.status == "answered"
@@ -184,7 +195,7 @@ def test_find_values_returns_the_spellings_in_the_data(readonly):
     agent, llm = agent_for(
         readonly,
         call("find_values", kind="funcao", text="saude"),
-        sql("select count(*) from emendas"),
+        sql("select count(distinct codigo_emenda) from emendas"),
         say("ok"),
     )
     agent.ask("Quanto em saúde?")
@@ -201,7 +212,7 @@ def test_unusable_tool_calls_get_an_error_message_and_the_loop_continues(readonl
         call("run_sql"),
         call("coffee"),
         call("find_values", kind="cpf", text="1"),
-        sql("select count(*) from emendas"),
+        sql("select count(distinct codigo_emenda) from emendas"),
         say("ok"),
     )
     answer = agent.ask("Quantas?")
@@ -222,15 +233,19 @@ def test_the_loop_gives_up_after_max_steps(readonly):
 
 
 def test_previous_turns_are_sent_as_context(readonly):
-    first, _ = agent_for(readonly, sql("select count(*) as n from emendas"), say("Há N linhas."))
+    first, _ = agent_for(
+        readonly, sql("select count(distinct codigo_emenda) as n from emendas"), say("Há N linhas.")
+    )
     previous = first.ask("Quantas linhas?")
-    second, llm = agent_for(readonly, sql("select count(*) from emendas"), say("ok"))
+    second, llm = agent_for(
+        readonly, sql("select count(distinct codigo_emenda) from emendas"), say("ok")
+    )
     second.ask("E em 2023?", history=[previous])
     roles = [m["role"] for m in llm.calls[0]]
     assert roles == ["system", "user", "assistant", "user"]
     assert llm.calls[0][1]["content"] == "Quantas linhas?"
     assert "Há N linhas." in llm.calls[0][2]["content"]
-    assert "select count(*)" in llm.calls[0][2]["content"].lower()
+    assert "select count(distinct codigo_emenda)" in llm.calls[0][2]["content"].lower()
 
 
 def test_model_server_failures_become_a_failed_answer(readonly):
@@ -242,13 +257,15 @@ def test_model_server_failures_become_a_failed_answer(readonly):
 
 def test_each_question_is_logged_as_a_json_line(readonly, tmp_path):
     log = tmp_path / "logs" / "agent.jsonl"
-    agent, _ = agent_for(readonly, sql("select count(*) from emendas"), say("ok"), log_path=log)
+    agent, _ = agent_for(
+        readonly, sql("select count(distinct codigo_emenda) from emendas"), say("ok"), log_path=log
+    )
     agent.ask("Quantas?")
     record = json.loads(log.read_text().splitlines()[0])
     assert record["question"] == "Quantas?"
     assert record["status"] == "answered"
     assert record["model"] == "scripted"
-    assert "select count(*)" in record["sql"].lower()
+    assert "select count(distinct codigo_emenda)" in record["sql"].lower()
     assert record["rows"] == 1
     assert {"timestamp", "latency_s", "steps", "input_tokens", "output_tokens"} <= record.keys()
 
@@ -303,18 +320,22 @@ def kinds(steps):
 
 
 def test_the_trace_lists_what_the_agent_did_in_order(readonly):
-    agent, _ = agent_for(readonly, sql("select count(*) as n from emendas"), say("ok"))
+    agent, _ = agent_for(
+        readonly, sql("select count(distinct codigo_emenda) as n from emendas"), say("ok")
+    )
     seen = []
     answer = agent.ask("Quantas?", on_step=seen.append)
     assert kinds(seen) == ["understand", "query", "answer", "verify"]
     assert kinds(answer.trace) == kinds(seen)
-    assert answer.trace[1].detail == "select count(*) as n from emendas"
+    assert answer.trace[1].detail == "select count(distinct codigo_emenda) as n from emendas"
     assert answer.trace[2].rows == 1
     assert all(step.seconds >= 0 for step in answer.trace)
 
 
 def test_a_step_is_reported_before_its_work_starts(readonly):
-    agent, llm = agent_for(readonly, sql("select count(*) as n from emendas"), say("ok"))
+    agent, llm = agent_for(
+        readonly, sql("select count(distinct codigo_emenda) as n from emendas"), say("ok")
+    )
     calls_when_reported = []
     agent.ask("Quantas?", on_step=lambda step: calls_when_reported.append(len(llm.calls)))
     assert calls_when_reported == [0, 1, 1, 2]
@@ -324,7 +345,7 @@ def test_looking_up_a_name_is_a_step_of_its_own(readonly):
     agent, _ = agent_for(
         readonly,
         call("find_values", kind="funcao", text="saude"),
-        sql("select count(*) as n from emendas"),
+        sql("select count(distinct codigo_emenda) as n from emendas"),
         say("ok"),
     )
     answer = agent.ask("Quanto em saúde?")
@@ -337,7 +358,7 @@ def test_blocked_and_failed_queries_show_up_as_retries(readonly):
         readonly,
         sql("delete from emendas"),
         sql("select coluna_errada from emendas"),
-        sql("select count(*) from emendas"),
+        sql("select count(distinct codigo_emenda) from emendas"),
         say("feito"),
     )
     answer = agent.ask("Quantas emendas há?")
@@ -528,3 +549,28 @@ def test_a_model_that_insists_on_the_wrong_table_still_gets_the_coverage_note(re
     answer = agent.ask("Quanto foi pago por município?")
     assert answer.status == "answered"
     assert any("tem município identificado" in note for note in answer.assumptions)
+
+
+def test_a_count_of_rows_is_sent_back_once(readonly):
+    rows, right = (
+        "select count(*) from emendas",
+        "select count(distinct codigo_emenda) from emendas",
+    )
+    agent, llm = agent_for(readonly, sql(rows), sql(right), say("Segue."))
+    answer = agent.ask("Quantas emendas existem?")
+    assert "distinct codigo_emenda" in llm.calls[1][-1]["content"]
+    assert "DISTINCT" in answer.sql
+    assert answer.filter_blocks == 1
+
+
+def test_totals_that_cannot_be_told_apart_are_sent_back(readonly):
+    wrong = (
+        "select sum(valor_pago) as pago_2023 from emendas where ano = 2023 "
+        "union select sum(valor_pago) as pago_2022 from emendas where ano = 2022"
+    )
+    right = "select ano, sum(valor_pago) as t from emendas where ano in (2022, 2023) group by ano"
+    agent, llm = agent_for(readonly, sql(wrong), sql(right), say("Segue."))
+    answer = agent.ask("Compare o valor pago em 2022 e 2023")
+    assert "UNION" in llm.calls[1][-1]["content"]
+    assert answer.columns == ("ano", "t")
+    assert answer.filter_blocks == 1

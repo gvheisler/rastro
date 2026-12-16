@@ -164,7 +164,12 @@ def test_database_failures_say_what_happened(monkeypatch, readonly, error, text)
 
 
 def test_an_example_button_asks_its_question(monkeypatch, readonly):
-    at = open_app(monkeypatch, readonly, sql("select count(*) as n from emendas"), say("ok"))
+    at = open_app(
+        monkeypatch,
+        readonly,
+        sql("select count(distinct codigo_emenda) as n from emendas"),
+        say("ok"),
+    )
     label = at.button[0].label
     at.button[0].click().run()
     users = [m for m in at.chat_message if m.name == "user"]
@@ -175,7 +180,7 @@ def test_follow_up_questions_keep_the_conversation(monkeypatch, readonly):
     at = open_app(
         monkeypatch,
         readonly,
-        sql("select count(*) as n from emendas"),
+        sql("select count(distinct codigo_emenda) as n from emendas"),
         say("Primeira."),
         sql("select count(*) as n from convenios"),
         say("Segunda."),
@@ -200,7 +205,12 @@ def status_text(block) -> str:
 
 
 def test_the_steps_the_agent_took_are_listed_in_a_status_block(monkeypatch, readonly):
-    at = open_app(monkeypatch, readonly, sql("select count(*) as n from emendas"), say("Há."))
+    at = open_app(
+        monkeypatch,
+        readonly,
+        sql("select count(distinct codigo_emenda) as n from emendas"),
+        say("Há."),
+    )
     ask(at, "Quantas emendas?")
     assert len(at.status) == 1
     block = at.status[0]
@@ -209,7 +219,7 @@ def test_the_steps_the_agent_took_are_listed_in_a_status_block(monkeypatch, read
     text = status_text(block)
     assert "Entendendo a pergunta e os dados" in text
     assert "Consultando o banco de dados" in text
-    assert "select count(*) as n from emendas" in text
+    assert "select count(distinct codigo_emenda) as n from emendas" in text
     assert "Conferindo os números do texto" in text
 
 
@@ -229,7 +239,7 @@ def test_earlier_answers_keep_their_steps_after_a_new_question(monkeypatch, read
     at = open_app(
         monkeypatch,
         readonly,
-        sql("select count(*) as n from emendas"),
+        sql("select count(distinct codigo_emenda) as n from emendas"),
         say("Primeira."),
         sql("select count(*) as n from convenios"),
         say("Segunda."),
@@ -242,7 +252,12 @@ def test_earlier_answers_keep_their_steps_after_a_new_question(monkeypatch, read
 
 
 def test_the_example_questions_go_away_once_the_conversation_starts(monkeypatch, readonly):
-    at = open_app(monkeypatch, readonly, sql("select count(*) as n from emendas"), say("ok"))
+    at = open_app(
+        monkeypatch,
+        readonly,
+        sql("select count(distinct codigo_emenda) as n from emendas"),
+        say("ok"),
+    )
     assert len(at.main.button) >= 3
     ask(at, "Quantas emendas?")
     assert len(at.main.button) == 0
@@ -250,7 +265,12 @@ def test_the_example_questions_go_away_once_the_conversation_starts(monkeypatch,
 
 
 def test_a_new_conversation_clears_the_answers(monkeypatch, readonly):
-    at = open_app(monkeypatch, readonly, sql("select count(*) as n from emendas"), say("ok"))
+    at = open_app(
+        monkeypatch,
+        readonly,
+        sql("select count(distinct codigo_emenda) as n from emendas"),
+        say("ok"),
+    )
     ask(at, "Quantas emendas?")
     next(b for b in at.sidebar.button if b.label == "Nova conversa").click().run()
     assert not [m for m in at.chat_message if m.name == "user"]
@@ -287,7 +307,12 @@ def test_how_the_question_was_read_is_shown_before_the_table(monkeypatch, readon
 
 
 def test_a_clear_question_shows_no_interpretation_note(monkeypatch, readonly):
-    at = open_app(monkeypatch, readonly, sql("select count(*) as n from emendas"), say("ok"))
+    at = open_app(
+        monkeypatch,
+        readonly,
+        sql("select count(distinct codigo_emenda) as n from emendas"),
+        say("ok"),
+    )
     ask(at, "Quantas emendas?")
     assert len(at.info) == 0
 

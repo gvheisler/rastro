@@ -46,7 +46,7 @@ label = "Modelo forte"
 price_in = 5000.0
 price_out = 5000.0
 """
-COUNT = "select count(*) as n from emendas"
+COUNT = "select count(distinct codigo_emenda) as n from emendas"
 SECRET = "sk-proj-abcdefghijklmnopqrstuvwxyz123456"
 
 

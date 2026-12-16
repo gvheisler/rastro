@@ -35,6 +35,7 @@ MENTIONS = {
     "impedido": re.compile(r"impedi|bloquead"),
     "metodo": re.compile(r"metodo|public|recebedor"),
 }
+HOW_MANY = re.compile(r"\b(quantas|n[úu]mero de|quantidade de|total de)\s+emendas", re.IGNORECASE)
 
 
 def unrequested_filters(query: str, asked: str) -> list[str]:
@@ -78,6 +79,40 @@ def misplaced_municipal_payment(query: str) -> bool:
         and any(literal.name == "municipio" for literal in node.find_all(exp.Literal))
         for node in _conditions(root)
     )
+
+
+def unlabelled_totals(query: str) -> bool:
+    """Whether a UNION stacks totals with nothing to tell the rows apart: only the first part
+    names the columns and the order is arbitrary, so a comparison can come out inverted."""
+    root = _parse(query)
+    if root is None:
+        return False
+    parts = [part for union in root.find_all(exp.Union) for part in (union.left, union.right)]
+    return any(
+        isinstance(part, exp.Select)
+        and bool(part.expressions)
+        and all(column.find(exp.AggFunc) for column in part.expressions)
+        for part in parts
+    )
+
+
+def counts_rows_of_emendas(query: str, question: str) -> bool:
+    """Whether a question on how many amendments counts rows of `emendas`, which has several
+    per amendment."""
+    root = _parse(query)
+    if root is None or not HOW_MANY.search(question):
+        return False
+    for select in root.find_all(exp.Select):
+        source = select.args.get("from_") or select.args.get("from")
+        if source is None or source.this.name.lower() != "emendas":
+            continue
+        for count in (c for column in select.expressions for c in column.find_all(exp.Count)):
+            counted = count.this
+            if isinstance(counted, exp.Star) or (
+                isinstance(counted, exp.Column) and counted.name.lower() == "codigo_emenda"
+            ):
+                return True
+    return False
 
 
 def value_assumption(query: str, asked: str) -> str | None:

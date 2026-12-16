@@ -17,7 +17,9 @@ from rastro.agent.followup import asks_for_chart, chart_text, without_chart_requ
 from rastro.agent.panorama import Panorama
 from rastro.agent.prompt import system_prompt
 from rastro.agent.question_check import (
+    counts_rows_of_emendas,
     misplaced_municipal_payment,
+    unlabelled_totals,
     unrequested_filters,
     unrequested_values,
     value_assumption,
@@ -90,6 +92,15 @@ MUNICIPAL_PUSHBACK = (
     "municipalities use the table valores_por_municipio, which has municipio, ano, autor, "
     "tipo_emenda, funcao and valor_pago, and no localidade_tipo. Run the query again on it."
 )
+UNION_PUSHBACK = (
+    "Query not run: UNION keeps only the column names of the first part and no fixed order, so "
+    "nobody can tell which total is which. Use a single SELECT with GROUP BY, for example on "
+    "ano, or give each part a first column that names its row. Run the query again."
+)
+COUNT_PUSHBACK = (
+    "Query not run: emendas has several rows per amendment, so this counts rows. To count "
+    "amendments use count(distinct codigo_emenda). Run the query again."
+)
 
 Status = Literal["answered", "no_results", "clarification", "refused", "failed"]
 StepKind = Literal[
@@ -100,11 +111,21 @@ StepKind = Literal[
     "blocked",
     "unrequested_filter",
     "wrong_table",
+    "unlabelled",
+    "row_count",
     "sql_error",
     "answer",
     "verify",
 ]
 Phase = Literal["start", "lookup", "result", "blocked", "sql_error"]
+
+
+# Queries that run but answer wrong, each sent back to the model once.
+REWRITES: tuple[tuple[StepKind, Callable[[str, str], bool], str], ...] = (
+    ("wrong_table", lambda query, _: misplaced_municipal_payment(query), MUNICIPAL_PUSHBACK),
+    ("unlabelled", lambda query, _: unlabelled_totals(query), UNION_PUSHBACK),
+    ("row_count", counts_rows_of_emendas, COUNT_PUSHBACK),
+)
 
 
 @dataclass
@@ -178,7 +199,7 @@ class _Turn:
     filter_blocks: int = 0
     flagged: set[str] = field(default_factory=set)
     values_flagged: bool = False
-    table_flagged: bool = False
+    rewritten: set[str] = field(default_factory=set)
     asked: str = ""
     sql_errors: int = 0
     pushed_back: bool = False
@@ -418,14 +439,16 @@ class Agent:
             turn.begin("unrequested_filter")
             turn.phase = "blocked"
             return _unrequested_message(unasked, values)
-        # A municipality filter that nobody asked for has to go, not move to another table.
-        uncalled = any("localidade_tipo" in condition for condition in turn.flagged)
-        if not (turn.table_flagged or uncalled) and misplaced_municipal_payment(query):
-            turn.table_flagged = True
+        for step, wrong, message in REWRITES:
+            # A municipality filter that nobody asked for has to go, not move to another table.
+            uncalled = step == "wrong_table" and any("localidade_tipo" in f for f in turn.flagged)
+            if step in turn.rewritten or uncalled or not wrong(query, turn.asked):
+                continue
+            turn.rewritten.add(step)
             turn.filter_blocks += 1
-            turn.begin("wrong_table")
+            turn.begin(step)
             turn.phase = "blocked"
-            return MUNICIPAL_PUSHBACK
+            return message
         try:
             turn.result = run_query(self._conn, query)
         except GuardError as error:
