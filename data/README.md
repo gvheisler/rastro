@@ -6,7 +6,7 @@
 
 Portal da Transparência (CGU): https://portaldatransparencia.gov.br/download-de-dados/emendas-parlamentares
 
-Baixado em 06/11/2026. Para baixar de novo (sobrescreve `data/raw/` e imprime a tabela abaixo):
+Baixado em 15/12/2026 (arquivos gerados pela CGU em 14/12/2026). Para baixar de novo (sobrescreve `data/raw/` e imprime a tabela abaixo):
 
 ```
 uv run python scripts/download_federal.py
@@ -16,9 +16,11 @@ O script usa o link direto `https://portaldatransparencia.gov.br/download-de-dad
 
 | Arquivo | Linhas | Tamanho | SHA-256 |
 | --- | --- | --- | --- |
-| `EmendasParlamentares.csv` | 94.827 | 47,5 MB | `f999db9e0ac7e6ccb704fecc86af9e125ae06fd3fc6fe11c3002afabb97ff953` |
-| `EmendasParlamentares_Convenios.csv` | 85.416 | 26,0 MB | `de3f439d69786e402226ff1783f5b2047fc0aec020fc935006286644469cb454` |
-| `EmendasParlamentares_PorFavorecido.csv` | 828.756 | 182,9 MB | `5b159ba159e53c6e66357079243b3533ab74e8a58c90051d89ded8cf860f51ed` |
+| `EmendasParlamentares.csv` | 95.157 | 49,1 MB | `0e7a097b6818773e528292cf186992c810cc04e9a50b3d814d3309097e357de0` |
+| `EmendasParlamentares_Convenios.csv` | 87.063 | 26,5 MB | `65b048037d3eb0dedd8794ab46ef8040f87098eb28d4684c99905d7c5d406d07` |
+| `EmendasParlamentares_PorFavorecido.csv` | 843.584 | 186,4 MB | `4c506c737e44e6c38ca7af09ee23f36434ba8719abedd5ac00e39e21403b2bdc` |
+
+Desde dezembro de 2026 o zip traz mais três arquivos (parcerias e planos de trabalho), que o Rastro ainda não usa.
 
 Formato: ISO-8859-1, separador `;`, aspas duplas, linhas terminadas em CRLF, decimal com vírgula e datas em dd/mm/aaaa. Colunas e regras de filtro de SC em [`docs/data-dictionary.md`](../docs/data-dictionary.md).
 
