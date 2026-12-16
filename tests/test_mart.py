@@ -15,6 +15,7 @@ TABLES = [
     "pagamentos_favorecidos",
     "transferencias_especiais",
     "transferencias_especiais_empenhos",
+    "valores_por_municipio",
     "fontes",
 ]
 
@@ -45,7 +46,8 @@ def test_emendas_keeps_only_santa_catarina(mart_db):
     [
         ("Valor Empenhado", "valor_empenhado"),
         ("Valor Liquidado", "valor_liquidado"),
-        ("Valor Pago", "valor_pago"),
+        ("Valor Pago", "valor_pago_no_ano"),
+        ("Valor Restos A Pagar Pagos", "valor_restos_a_pagar_pagos"),
     ],
 )
 def test_emendas_values_match_the_csv_for_santa_catarina(mart_db, source, target):
@@ -53,6 +55,15 @@ def test_emendas_values_match_the_csv_for_santa_catarina(mart_db, source, target
     uf, value = header.index("UF"), header.index(source)
     expected = sum(money(r[value]) for r in rows if r[uf] == "SANTA CATARINA")
     assert scalar(mart_db, f"select sum({target}) from mart.emendas") == expected
+
+
+def test_valor_pago_includes_what_was_paid_in_later_years(mart_db):
+    header, rows = read_csv(MAIN)
+    uf = header.index("UF")
+    paid, later = header.index("Valor Pago"), header.index("Valor Restos A Pagar Pagos")
+    expected = sum(money(r[paid]) + money(r[later]) for r in rows if r[uf] == "SANTA CATARINA")
+    assert scalar(mart_db, "select sum(valor_pago) from mart.emendas") == expected
+    assert scalar(mart_db, "select sum(valor_restos_a_pagar_pagos) from mart.emendas") > 0
 
 
 def test_emendas_columns_are_in_portuguese_without_accents(mart_db):
@@ -72,9 +83,98 @@ def test_emendas_year_is_the_amendment_year(mart_db):
 
 
 def test_convenios_keep_only_santa_catarina(mart_db):
-    places = column(CONV, "Localidade do gasto")
-    expected = sum(p.endswith(" - SC") or p == "SANTA CATARINA (UF)" for p in places)
-    assert scalar(mart_db, "select count(*) from mart.convenios") == expected
+    header, rows = read_csv(CONV)
+    place, number = header.index("Localidade do gasto"), header.index("Número Convênio")
+    expected = {
+        r[number] for r in rows if r[place].endswith(" - SC") or r[place] == "SANTA CATARINA (UF)"
+    }
+    found = mart_db.execute("select numero_convenio from mart.convenios").fetchall()
+    assert sorted(n for (n,) in found) == sorted(expected)
+
+
+def test_a_convenio_funded_by_several_amendments_counts_once(staging_db):
+    staging_db.execute(
+        """
+        insert into staging.emendas (codigo_emenda, ano_emenda, nome_autor, uf_sigla)
+        values ('202390010001', 2023, 'AUTORA UM', 'SC'), ('202390020001', 2023, 'AUTOR DOIS', 'SC')
+        """
+    )
+    staging_db.execute(
+        """
+        insert into staging.convenios
+            (codigo_emenda, tipo_emenda, uf_sigla, localidade_gasto, localidade_tipo,
+             numero_convenio, valor_convenio, data_publicacao)
+        values
+            ('202390010001', 'Emenda de Bancada', 'SC', 'SANTA CATARINA (UF)', 'estado',
+             '999999', 500, date '2023-05-01'),
+            ('202390020001', 'Emenda de Bancada', 'SC', 'SANTA CATARINA (UF)', 'estado',
+             '999999', 500, date '2023-05-01')
+        """
+    )
+    apply_sql(staging_db, "03_mart.sql")
+    rows = staging_db.execute(
+        "select codigo_emenda, ano_emenda, tipo_emenda, autor, valor_convenio "
+        "from mart.convenios where numero_convenio = '999999'"
+    ).fetchall()
+    assert rows == [
+        ("202390010001; 202390020001", 2023, "Emenda de Bancada", "AUTOR DOIS; AUTORA UM", 500)
+    ]
+
+
+def municipal_values(conn, code):
+    return conn.execute(
+        "select municipio, metodo, valor_pago from mart.valores_por_municipio "
+        "where codigo_emenda = %s order by municipio",
+        (code,),
+    ).fetchall()
+
+
+def add_payment(conn, code, nature, value, *, city="JOINVILLE", uf="SC"):
+    conn.execute(
+        """
+        insert into staging.pagamentos_favorecido
+            (codigo_emenda, tipo_favorecido, nome_favorecido, natureza_juridica, uf_favorecido,
+             municipio_favorecido, competencia, valor_recebido)
+        values (%s, 'Pessoa Jurídica', 'FAVORECIDO', %s, %s, %s, date '2024-01-01', %s)
+        """,
+        (code, nature, uf, city, value),
+    )
+
+
+def add_emenda(conn, code, *, city=None, paid=0, later=0):
+    conn.execute(
+        """
+        insert into staging.emendas
+            (codigo_emenda, ano_emenda, tipo_emenda, uf_sigla, localidade_tipo, municipio,
+             valor_pago, valor_restos_a_pagar_pagos)
+        values (%s, 2024, 'Emenda de Bancada', 'SC', %s, %s, %s, %s)
+        """,
+        (code, "municipio" if city else "multiplo", city, paid, later),
+    )
+
+
+def test_municipal_payees_locate_the_money_of_amendments_without_a_municipality(staging_db):
+    code = "202490010001"
+    add_emenda(staging_db, code, paid=1000)
+    add_payment(staging_db, code, "Município", 300)
+    add_payment(staging_db, code, "Fundo Público da Administração Direta Municipal", 200)
+    add_payment(staging_db, code, "Município", 50, city="BLUMENAU")
+    add_payment(staging_db, code, "Sociedade de Economia Mista", 400, city="BRASÍLIA", uf="DF")
+    add_payment(staging_db, code, "Associação Privada", 25)
+    add_payment(staging_db, code, "Município", 25, city="CURITIBA", uf="PR")
+    apply_sql(staging_db, "03_mart.sql")
+    assert municipal_values(staging_db, code) == [
+        ("BLUMENAU", "recebedor", 50),
+        ("JOINVILLE", "recebedor", 500),
+    ]
+
+
+def test_the_published_municipality_wins_over_the_payee(staging_db):
+    code = "202490010002"
+    add_emenda(staging_db, code, city="CHAPECÓ", paid=100, later=20)
+    add_payment(staging_db, code, "Município", 120, city="JOINVILLE")
+    apply_sql(staging_db, "03_mart.sql")
+    assert municipal_values(staging_db, code) == [("CHAPECÓ", "publicado", 120)]
 
 
 def test_pagamentos_follow_the_amendment_destination_not_the_favorecido_uf(mart_db):

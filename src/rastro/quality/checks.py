@@ -18,6 +18,7 @@ TEXT_COLUMNS = {
         "natureza_juridica",
         "municipio_favorecido",
     ],
+    "valores_por_municipio": ["autor", "municipio"],
     "transferencias_especiais": [
         "autor",
         "beneficiario",
@@ -131,10 +132,27 @@ CHECKS = [
         "select abs((select count(*) from mart.emendas)"
         " - (select count(*) from staging.emendas where uf_sigla = 'SC'))"
         " + abs((select count(*) from mart.convenios)"
-        " - (select count(*) from staging.convenios where uf_sigla = 'SC'))"
+        " - (select count(distinct numero_convenio) + count(*) filter"
+        " (where numero_convenio is null) from staging.convenios where uf_sigla = 'SC'))"
         " + abs((select count(*) from mart.pagamentos_favorecidos)"
         " - (select count(*) from staging.pagamentos_favorecido"
         f" where codigo_emenda in ({SC_EMENDA_CODES})))",
+    ),
+    Check(
+        "convenios_conflicting_amounts",
+        "error",
+        "Convenios repeated in the source with different amounts",
+        "select count(*) from (select 1 from staging.convenios where uf_sigla = 'SC' "
+        "and numero_convenio is not null group by numero_convenio "
+        "having count(distinct valor_convenio) > 1) d",
+    ),
+    Check(
+        "municipal_amounts_above_total",
+        "error",
+        "Years in which the municipalities add up to more than the amount paid in the state",
+        "select count(*) from (select ano, sum(valor_pago) v from mart.valores_por_municipio "
+        "group by ano) m join (select ano, sum(valor_pago) v from mart.emendas group by ano) e "
+        "using (ano) where m.v > e.v",
     ),
     Check(
         "transferencias_duplicate_plans",

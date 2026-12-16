@@ -26,29 +26,31 @@ select
     nome_plano_orcamentario as plano_orcamentario,
     valor_empenhado,
     valor_liquidado,
-    valor_pago,
+    valor_pago + valor_restos_a_pagar_pagos as valor_pago,
+    valor_pago as valor_pago_no_ano,
     valor_restos_a_pagar_inscritos,
     valor_restos_a_pagar_cancelados,
     valor_restos_a_pagar_pagos
 from staging.emendas
 where uf_sigla = 'SC';
 
+-- The source repeats a convenio for each amendment that funds it, always with its full value.
 create table mart.convenios as
 select
-    c.codigo_emenda,
-    staging.inteiro(left(c.codigo_emenda, 4))::smallint as ano_emenda,
-    c.tipo_emenda,
-    a.nome_autor as autor,
-    c.nome_funcao as funcao,
-    c.nome_subfuncao as subfuncao,
-    c.localidade_gasto as localidade,
-    c.localidade_tipo,
-    c.municipio,
-    c.data_publicacao,
-    mart.mascarar_cpf(c.convenente) as convenente,
-    mart.mascarar_cpf(c.objeto) as objeto,
+    string_agg(distinct c.codigo_emenda, '; ' order by c.codigo_emenda) as codigo_emenda,
+    min(staging.inteiro(left(c.codigo_emenda, 4)))::smallint as ano_emenda,
+    string_agg(distinct c.tipo_emenda, '; ' order by c.tipo_emenda) as tipo_emenda,
+    string_agg(distinct a.nome_autor collate "C", '; ' order by a.nome_autor collate "C") as autor,
+    max(c.nome_funcao) as funcao,
+    max(c.nome_subfuncao) as subfuncao,
+    max(c.localidade_gasto) as localidade,
+    max(c.localidade_tipo) as localidade_tipo,
+    max(c.municipio) as municipio,
+    min(c.data_publicacao) as data_publicacao,
+    mart.mascarar_cpf(max(c.convenente)) as convenente,
+    mart.mascarar_cpf(max(c.objeto)) as objeto,
     c.numero_convenio,
-    c.valor_convenio
+    max(c.valor_convenio) as valor_convenio
 from staging.convenios c
 left join (
     select distinct on (codigo_emenda) codigo_emenda, nome_autor
@@ -56,7 +58,8 @@ left join (
     where codigo_emenda is not null
     order by codigo_emenda, nome_autor
 ) a on a.codigo_emenda = c.codigo_emenda
-where c.uf_sigla = 'SC';
+where c.uf_sigla = 'SC'
+group by c.numero_convenio, case when c.numero_convenio is null then c.linha_arquivo end;
 
 create table mart.pagamentos_favorecidos as
 select
@@ -82,6 +85,54 @@ where p.codigo_emenda in (
     select codigo_emenda from staging.emendas where uf_sigla = 'SC' and codigo_emenda is not null
 );
 
+-- The Portal names the municipality of few amendments. For the others, the money paid to a city
+-- hall, or to a municipal fund or agency, counts for the municipality of that payee.
+create table mart.valores_por_municipio as
+with publicados as (
+    select distinct codigo_emenda
+    from staging.emendas
+    where uf_sigla = 'SC' and municipio is not null and codigo_emenda is not null
+),
+recebidos as (
+    select codigo_emenda, municipio_favorecido as municipio, sum(valor_recebido) as valor_pago
+    from staging.pagamentos_favorecido
+    where uf_favorecido = 'SC'
+        and municipio_favorecido is not null
+        and (natureza_juridica = 'Município' or natureza_juridica like '%Municipal')
+    group by codigo_emenda, municipio_favorecido
+),
+emendas as (
+    select distinct on (codigo_emenda)
+        codigo_emenda, ano_emenda, tipo_emenda, nome_autor, nome_funcao
+    from staging.emendas
+    where uf_sigla = 'SC' and codigo_emenda is not null
+    order by codigo_emenda, linha_arquivo
+)
+select
+    codigo_emenda,
+    ano_emenda as ano,
+    tipo_emenda,
+    nome_autor as autor,
+    nome_funcao as funcao,
+    municipio,
+    'publicado' as metodo,
+    valor_pago + valor_restos_a_pagar_pagos as valor_pago
+from staging.emendas
+where uf_sigla = 'SC' and municipio is not null
+union all
+select
+    r.codigo_emenda,
+    e.ano_emenda,
+    e.tipo_emenda,
+    e.nome_autor,
+    e.nome_funcao,
+    r.municipio,
+    'recebedor',
+    r.valor_pago
+from recebidos r
+join emendas e using (codigo_emenda)
+where not exists (select 1 from publicados p where p.codigo_emenda = r.codigo_emenda);
+
 create table mart.transferencias_especiais as
 with municipios as (
     select distinct on (chave) chave, municipio, codigo_municipio_ibge
@@ -94,6 +145,9 @@ with municipios as (
         select replace(unaccent(upper(municipio)), 'D''OESTE', 'DO OESTE'), municipio, null, 2
         from staging.convenios
         where uf_sigla = 'SC' and municipio is not null
+        union all
+        select replace(unaccent(upper(municipio)), 'D''OESTE', 'DO OESTE'), municipio, null, 3
+        from mart.valores_por_municipio
     ) nomes
     order by chave, ordem, municipio
 ),
@@ -207,6 +261,14 @@ select
     'EmendasParlamentares_PorFavorecido.csv',
     (select min(ano_pagamento) from mart.pagamentos_favorecidos),
     (select max(ano_pagamento) from mart.pagamentos_favorecidos),
+    (select carregado_em from raw.cargas where arquivo = 'EmendasParlamentares_PorFavorecido.csv')
+union all
+select
+    'valores_por_municipio',
+    'Portal da Transparência (CGU)',
+    'EmendasParlamentares.csv e EmendasParlamentares_PorFavorecido.csv',
+    (select min(ano) from mart.valores_por_municipio),
+    (select max(ano) from mart.valores_por_municipio),
     (select carregado_em from raw.cargas where arquivo = 'EmendasParlamentares_PorFavorecido.csv');
 
 insert into mart.fontes
@@ -234,6 +296,7 @@ create index on mart.emendas (codigo_emenda);
 create index on mart.convenios (codigo_emenda);
 create index on mart.pagamentos_favorecidos (codigo_emenda);
 create index on mart.pagamentos_favorecidos (nome_favorecido);
+create index on mart.valores_por_municipio (municipio);
 create index on mart.transferencias_especiais (codigo_emenda);
 create index on mart.transferencias_especiais (municipio);
 create index on mart.transferencias_especiais (autor);
@@ -245,8 +308,7 @@ comment on table mart.emendas is
     'detalhada por localidade, função, subfunção, programa, ação e plano orçamentário; uma emenda '
     '(codigo_emenda) ocupa várias linhas, então use count(distinct codigo_emenda) para contá-las. '
     'Os valores são acumulados por ano da emenda e não trazem a data do pagamento: para pagamentos '
-    'por mês use pagamentos_favorecidos. Os totais por município não somam o total do estado, '
-    'porque parte do dinheiro é registrada com localidade_tipo ''estado'' ou ''multiplo''.';
+    'por mês use pagamentos_favorecidos.';
 comment on column mart.emendas.codigo_emenda is
     'Código de 12 dígitos da emenda (ano, autor e número). Nulo quando a fonte não informa.';
 comment on column mart.emendas.ano is 'Ano da emenda no orçamento (2014 a 2026; 2026 é parcial).';
@@ -264,8 +326,7 @@ comment on column mart.emendas.localidade_tipo is
     '''municipio'' (aplicada em um município; municipio preenchido), ''estado'' (aplicada no estado '
     'todo, sem município) ou ''multiplo'' (vários municípios, sem detalhamento).';
 comment on column mart.emendas.municipio is
-    'Município de aplicação, em maiúsculas e com acento (ex.: FLORIANÓPOLIS). Nulo quando '
-    'localidade_tipo não é ''municipio''.';
+    'Município de aplicação, em maiúsculas e com acento. Quase sempre nulo.';
 comment on column mart.emendas.codigo_municipio_ibge is 'Código IBGE do município de aplicação.';
 comment on column mart.emendas.funcao is 'Função orçamentária (ex.: Saúde, Educação, Urbanismo).';
 comment on column mart.emendas.subfuncao is 'Subfunção orçamentária.';
@@ -274,21 +335,26 @@ comment on column mart.emendas.acao is 'Ação do orçamento federal, em maiúsc
 comment on column mart.emendas.plano_orcamentario is 'Plano orçamentário, em maiúsculas.';
 comment on column mart.emendas.valor_empenhado is 'Valor empenhado, em reais.';
 comment on column mart.emendas.valor_liquidado is 'Valor liquidado, em reais.';
-comment on column mart.emendas.valor_pago is 'Valor pago, em reais.';
+comment on column mart.emendas.valor_pago is
+    'Total pago, em reais: o pago no ano da emenda mais os restos a pagar pagos depois.';
+comment on column mart.emendas.valor_pago_no_ano is
+    'Parte de valor_pago paga no próprio ano da emenda. Só se a pergunta pedir isso.';
 comment on column mart.emendas.valor_restos_a_pagar_inscritos is
     'Restos a pagar inscritos, em reais (raros valores negativos na fonte).';
 comment on column mart.emendas.valor_restos_a_pagar_cancelados is
     'Restos a pagar cancelados, em reais.';
-comment on column mart.emendas.valor_restos_a_pagar_pagos is 'Restos a pagar pagos, em reais.';
+comment on column mart.emendas.valor_restos_a_pagar_pagos is 'Restos a pagar pagos, em reais. Já incluídos em valor_pago: não some.';
 
 comment on table mart.convenios is
-    'Convênios firmados com recursos de emendas parlamentares, com gasto em Santa Catarina. '
-    'Não inclui transferências especiais, que não usam convênio. O ano de publicação do convênio '
+    'Convênios firmados com recursos de emendas parlamentares, com gasto em Santa Catarina, um '
+    'por linha. Não inclui transferências especiais, que não usam convênio. O ano de publicação do convênio '
     'pode ser diferente do ano da emenda.';
-comment on column mart.convenios.codigo_emenda is 'Código da emenda; liga a emendas.codigo_emenda.';
+comment on column mart.convenios.codigo_emenda is
+    'Código da emenda; se forem várias, separadas por ponto e vírgula.';
 comment on column mart.convenios.ano_emenda is 'Ano da emenda, extraído do código da emenda.';
 comment on column mart.convenios.tipo_emenda is 'Mesmos valores de emendas.tipo_emenda.';
-comment on column mart.convenios.autor is 'Autor da emenda, em maiúsculas. Nulo quando não informado.';
+comment on column mart.convenios.autor is
+    'Autor da emenda, em maiúsculas; vários separados por ponto e vírgula: filtre com like.';
 comment on column mart.convenios.funcao is 'Função orçamentária.';
 comment on column mart.convenios.subfuncao is 'Subfunção orçamentária.';
 comment on column mart.convenios.localidade is
@@ -305,10 +371,8 @@ comment on column mart.convenios.valor_convenio is
 
 comment on table mart.pagamentos_favorecidos is
     'Pagamentos de emendas com destino a Santa Catarina, por favorecido e mês de lançamento. '
-    'Os favorecidos podem estar em qualquer estado (uf_favorecido). Não una com emendas por '
-    'codigo_emenda para somar valores: emendas tem várias linhas por emenda e duplicaria os '
-    'totais; use autor, tipo_emenda e ano_emenda, que já estão nesta tabela. Os valores são '
-    'líquidos: estornos aparecem como negativos. Pessoas físicas aparecem sem nome e sem código.';
+    'Os favorecidos podem estar em qualquer estado (uf_favorecido). Os valores são líquidos: '
+    'estornos aparecem como negativos. Pessoas físicas aparecem sem nome e sem código.';
 comment on column mart.pagamentos_favorecidos.codigo_emenda is 'Código da emenda.';
 comment on column mart.pagamentos_favorecidos.ano_emenda is
     'Ano da emenda, extraído do código da emenda.';
@@ -333,14 +397,26 @@ comment on column mart.pagamentos_favorecidos.municipio_favorecido is
 comment on column mart.pagamentos_favorecidos.valor_recebido is
     'Valor recebido no lançamento, em reais; negativo em estornos.';
 
+comment on table mart.valores_por_municipio is
+    'Valor pago das emendas por município, de todos os tipos. Use para quanto um município '
+    'recebeu e para rankings de municípios. Não cobre todo o valor pago do estado.';
+comment on column mart.valores_por_municipio.codigo_emenda is 'Código da emenda.';
+comment on column mart.valores_por_municipio.ano is 'Ano da emenda no orçamento.';
+comment on column mart.valores_por_municipio.tipo_emenda is 'Mesmos valores de emendas.tipo_emenda.';
+comment on column mart.valores_por_municipio.autor is 'Autor da emenda, em maiúsculas.';
+comment on column mart.valores_por_municipio.funcao is 'Função orçamentária.';
+comment on column mart.valores_por_municipio.municipio is 'Município, em maiúsculas e com acento.';
+comment on column mart.valores_por_municipio.metodo is
+    '''publicado'' (o Portal informa o município) ou ''recebedor'' (prefeitura ou órgão municipal '
+    'que recebeu).';
+comment on column mart.valores_por_municipio.valor_pago is 'Valor pago, em reais.';
+
 comment on table mart.transferencias_especiais is
     'Planos de ação das transferências especiais (emendas ''Emenda Individual - Transferências '
     'Especiais'') com destino a Santa Catarina, vindos do Transferegov. Uma linha por plano de '
     'ação (id_plano_acao); uma emenda (codigo_emenda) tem vários planos, um para cada ente '
     'beneficiário. Diz para quem o dinheiro foi (beneficiario, municipio) e para quê (objeto), '
-    'com o valor planejado e o que foi empenhado. Pagamentos por favorecido estão em '
-    'pagamentos_favorecidos. Liga a emendas por codigo_emenda, mas emendas tem várias linhas por '
-    'emenda: não una as duas tabelas para somar valores.';
+    'com o valor planejado e o que foi empenhado.';
 comment on column mart.transferencias_especiais.id_plano_acao is 'Identificador do plano de ação.';
 comment on column mart.transferencias_especiais.situacao is
     'Situação do plano de ação, como na fonte. Valores: ''CIENTE'', ''IMPEDIDO'', '
@@ -357,10 +433,9 @@ comment on column mart.transferencias_especiais.autor is
 comment on column mart.transferencias_especiais.beneficiario is
     'Ente que recebe o recurso, como na fonte (ex.: MUNICIPIO DE ITAJAI, ESTADO DE SANTA CATARINA).';
 comment on column mart.transferencias_especiais.municipio is
-    'Município do beneficiário, no mesmo formato de emendas.municipio (maiúsculas, com acento). '
-    'Sem acento quando o município não aparece nas emendas do Portal. Nulo nos planos do estado.';
+    'Município do beneficiário, em maiúsculas e com acento. Nulo nos planos do estado.';
 comment on column mart.transferencias_especiais.codigo_municipio_ibge is
-    'Código IBGE do município, quando ele aparece nas emendas do Portal.';
+    'Código IBGE do município, quando conhecido.';
 comment on column mart.transferencias_especiais.executor is
     'Quem executa o plano, como na fonte; vários executores separados por ponto e vírgula.';
 comment on column mart.transferencias_especiais.objeto is
@@ -382,9 +457,9 @@ comment on column mart.transferencias_especiais.situacao_plano_trabalho is
     'Situação do plano de trabalho (ex.: Aprovado, Em Complementação, Legado ADPF 854 STF / NT - '
     'TCU). Nulo quando o plano não tem plano de trabalho.';
 comment on column mart.transferencias_especiais.data_inicio_execucao is
-    'Data de início da execução prevista no plano de trabalho.';
+    'Início previsto da execução.';
 comment on column mart.transferencias_especiais.data_fim_execucao is
-    'Data de fim da execução prevista no plano de trabalho.';
+    'Fim previsto da execução.';
 comment on column mart.transferencias_especiais.motivo_impedimento is
     'Motivo do impedimento, quando o plano foi impedido.';
 
@@ -423,5 +498,6 @@ comment on column mart.fontes.carregado_em is 'Data e hora da carga do arquivo n
 analyze mart.emendas;
 analyze mart.convenios;
 analyze mart.pagamentos_favorecidos;
+analyze mart.valores_por_municipio;
 analyze mart.transferencias_especiais;
 analyze mart.transferencias_especiais_empenhos;
