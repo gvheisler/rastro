@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from rastro.llm.base import Completion, LLMClient, LLMError, Message
+from rastro.llm.base import Completion, LLMClient, LLMError, Message, Served
 from rastro.llm.catalog import ModelSpec
 from rastro.redact import redact
 
@@ -19,6 +19,8 @@ class LLMCall:
     cost_usd: float | None = None
     tool_calls: int = 0
     error: str | None = None
+    # Set when a fallback model answered instead of the one asked for.
+    served: Served | None = None
 
 
 class MeteredLLM:
@@ -39,7 +41,11 @@ class MeteredLLM:
         try:
             completion = self.inner.complete(messages, tools)
         except LLMError as error:
-            self.calls.append(LLMCall(_since(started), error=(redact(str(error)) or "")[:200]))
+            self.calls.append(
+                LLMCall(
+                    _since(started), error=(redact(str(error)) or "")[:200], served=error.served
+                )
+            )
             raise
         cost = completion.cost_usd
         if cost is None and self.spec is not None:
@@ -54,6 +60,7 @@ class MeteredLLM:
                 completion.cached_input_tokens,
                 cost,
                 len(completion.tool_calls),
+                served=completion.served,
             )
         )
         return completion

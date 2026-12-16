@@ -72,3 +72,14 @@ def test_every_model_can_be_built_once_the_keys_are_set(catalog):
 
 def test_without_keys_only_the_local_model_is_offered(catalog):
     assert [spec.id for spec in catalog().available()] == ["qwen3-local"]
+
+
+def test_every_claude_model_has_an_openrouter_reserve_that_is_not_offered():
+    by_id = {model.id: model for model in MODELS}
+    claudes = [model for model in MODELS if model.provider == "anthropic"]
+    assert claudes
+    for model in claudes:
+        reserve = by_id[model.fallback]
+        assert (reserve.provider, reserve.listed, reserve.public) == ("openrouter", False, False)
+        assert reserve.cache_prompt
+        assert reserve.model == f"anthropic/{model.model.replace('-5-5', '-5.5')}"

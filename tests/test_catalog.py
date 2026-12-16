@@ -211,3 +211,94 @@ def test_the_replay_cache_survives_many_threads():
         list(pool.map(lambda n: cache.put((str(n),), n), range(2000)))
     cache.put(("last",), "kept")
     assert cache.get(("last",)) == "kept"
+
+
+WITHOUT_STRONG = MODELS[: MODELS.index('[[models]]\nid = "strong"')]
+WITH_RESERVE = (
+    WITHOUT_STRONG
+    + """
+[providers.router]
+kind = "openai"
+base_url = "https://router.example/v1"
+api_key_env = "ROUTER_API_KEY"
+
+[[models]]
+id = "strong"
+provider = "claude"
+model = "claude-x"
+fallback = "strong-or"
+public = true
+
+[[models]]
+id = "strong-or"
+provider = "router"
+model = "vendor/claude-x"
+listed = false
+"""
+)
+
+
+@pytest.fixture
+def with_reserve(tmp_path, monkeypatch):
+    path = tmp_path / "models.toml"
+    path.write_text(WITH_RESERVE, encoding="utf-8")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "x")
+    monkeypatch.setenv("READONLY_PASSWORD", "y")
+
+    def load(**env):
+        for name in ("ANTHROPIC_API_KEY", "ROUTER_API_KEY"):
+            monkeypatch.delenv(name, raising=False)
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        return ModelCatalog.load(Settings(_env_file=None), path)
+
+    return load
+
+
+def test_with_both_keys_the_model_uses_its_own_provider_and_keeps_the_reserve(with_reserve):
+    from rastro.llm.fallback import FallbackClient
+
+    catalog = with_reserve(ANTHROPIC_API_KEY="a", ROUTER_API_KEY="b")
+    client = catalog.build("strong")
+    assert isinstance(client, FallbackClient) and client.spec.id == "strong"
+    assert client.model == "claude-x"
+    assert catalog.build("strong") is client
+    offered = [spec.id for spec in catalog.for_role("admin")]
+    assert "strong" in offered and "strong-or" not in offered
+    assert "strong-or" in [spec.id for spec in catalog.available()]
+    assert catalog.get("strong-or").listed is False
+
+
+def test_without_the_own_key_the_reserve_still_serves_the_model(with_reserve):
+    catalog = with_reserve(ROUTER_API_KEY="b")
+    assert catalog.missing(catalog.get("strong")) is None
+    guests = [spec.id for spec in catalog.for_role("guest")]
+    assert "strong" in guests and "strong-or" not in guests
+    assert catalog.build("strong")._primary is None
+
+
+def test_without_the_reserve_key_the_model_is_a_plain_client(with_reserve):
+    client = with_reserve(ANTHROPIC_API_KEY="a").build("strong")
+    assert isinstance(client, AnthropicClient)
+
+
+def test_without_any_key_the_model_is_unavailable(with_reserve):
+    catalog = with_reserve()
+    assert catalog.missing(catalog.get("strong")) == "falta ANTHROPIC_API_KEY"
+    with pytest.raises(ModelUnavailable, match="falta ANTHROPIC_API_KEY"):
+        catalog.build("strong")
+
+
+@pytest.mark.parametrize(
+    "fallback", ["nowhere", "strong", "strong-or"], ids=["unknown", "itself", "chain"]
+)
+def test_a_fallback_must_be_another_model_without_a_fallback_of_its_own(tmp_path, fallback):
+    text = WITH_RESERVE.replace(
+        "listed = false\n", f'listed = false\nfallback = "{fallback}"\n', 1
+    ).replace('fallback = "strong-or"\npublic', f'fallback = "{fallback}"\npublic', 1)
+    path = tmp_path / "models.toml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(CatalogError, match="fallback"):
+        ModelCatalog.load(
+            Settings(_env_file=None, postgres_password="x", readonly_password="y"), path
+        )

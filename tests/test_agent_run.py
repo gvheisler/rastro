@@ -6,6 +6,7 @@ import pytest
 
 from rastro.agent.run import Agent, no_results_text, unverified_numbers
 from rastro.llm import Completion, LLMError, ToolCall
+from rastro.llm.base import Served
 from support import ScriptedLLM, call, say, scalar, sql
 
 
@@ -192,6 +193,46 @@ def test_answering_without_data_twice_fails_instead_of_trusting_the_model(readon
     assert "milhão" not in answer.text
 
 
+def test_a_failure_without_a_query_says_why(readonly):
+    """The bench and the panel must tell a model that never queried from a server error."""
+    as_text = say('<function/run_sql>{"sql": "select 1"}</function/run_sql>')
+    agent, _ = agent_for(readonly, as_text, as_text)
+    answer = agent.ask("Quanto?")
+    assert (answer.status, answer.error) == ("failed", "Agent stopped: tool_call_as_text")
+
+    agent, _ = agent_for(readonly, say("R$ 1 milhão."), say("R$ 1 milhão, certeza."))
+    assert agent.ask("Quanto?").error == "Agent stopped: no_query"
+
+
+def test_a_blank_question_never_reaches_the_model(readonly):
+    agent, llm = agent_for(readonly)
+    for blank in ("", "   \n"):
+        answer = agent.ask(blank)
+        assert answer.status == "clarification" and not answer.error
+    assert llm.calls == []
+
+
+def test_an_answer_from_the_reserve_model_says_who_answered(readonly):
+    reserve = Served("claude-x-or", "openrouter", "anthropic/claude-x")
+    first = sql("select count(distinct codigo_emenda) from emendas")
+    asked = Completion(first.text, first.tool_calls, 10, 5, cost_usd=0.01, served=reserve)
+    done = Completion("ok", (), 10, 5, cost_usd=0.02, served=reserve)
+    agent, _ = agent_for(readonly, asked, done)
+    answer = agent.ask("Quantas?")
+    assert answer.status == "answered"
+    assert (answer.provider, answer.model) == ("openrouter", "anthropic/claude-x (reserva)")
+    assert answer.cost_usd == pytest.approx(0.03)
+
+
+def test_a_failure_of_the_reserve_is_recorded_against_the_reserve(readonly):
+    error = LLMError("Model server returned 429: slow", 429)
+    error.served = Served("claude-x-or", "openrouter", "anthropic/claude-x")
+    agent, _ = agent_for(readonly, error)
+    answer = agent.ask("Quanto?")
+    assert answer.status == "failed"
+    assert answer.provider == "openrouter"
+
+
 def test_find_values_returns_the_spellings_in_the_data(readonly):
     agent, llm = agent_for(
         readonly,
@@ -230,6 +271,7 @@ def test_the_loop_gives_up_after_max_steps(readonly):
     agent, llm = agent_for(readonly, *looping, max_steps=3)
     answer = agent.ask("?")
     assert answer.status == "failed"
+    assert answer.error == "Agent stopped: step_limit"
     assert len(llm.calls) == 3
 
 

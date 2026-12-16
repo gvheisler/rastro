@@ -78,10 +78,16 @@ LLM_DOWN_TEXT = (
     "Nenhum número foi calculado. Tente de novo em alguns instantes ou escolha outro modelo."
 )
 EMPTY_TEXT = "Segue o resultado da consulta."
+BLANK_QUESTION_TEXT = (
+    "Escreva uma pergunta sobre as emendas parlamentares destinadas a Santa Catarina."
+)
 NUDGE = (
     "Você ainda não consultou o banco. Use run_sql para obter os números; se os dados não "
     "puderem responder, use refuse ou ask_clarification."
 )
+# Chat models of some families (Llama) write the call as text in their own format instead of
+# using the tool-calling field, so the loop sees an answer with no query.
+TOOL_CALL_AS_TEXT = re.compile(r"<function|<tool_call|<\|python_tag\|>")
 CLARIFICATION_PUSHBACK = (
     "Do not ask the user yet. Doubt about which value, year or table is not a reason to ask: "
     "pick the default from the rules and run the query with run_sql. Call ask_clarification "
@@ -274,7 +280,9 @@ class Agent:
         try:
             refusal = screen(question)
             answer = (
-                Answer(question, "refused", refusal)
+                Answer(question, "clarification", BLANK_QUESTION_TEXT)
+                if not question.strip()
+                else Answer(question, "refused", refusal)
                 if refusal
                 else self._shortcut(question, history, turn)
                 or self._run(question, history, turn, metered)
@@ -335,6 +343,11 @@ class Agent:
         answer.model = llm.model
         answer.model_id = llm.spec.id if llm.spec else ""
         answer.provider = llm.spec.provider if llm.spec else ""
+        # The model asked for stays in model_id; model and provider say who really answered.
+        served = next((call.served for call in reversed(llm.calls) if call.served), None)
+        if served:
+            answer.model = f"{served.model} (reserva)"
+            answer.provider = served.provider
         answer.steps = turn.steps
         answer.guard_blocks = turn.guard_blocks
         answer.filter_blocks = turn.filter_blocks
@@ -384,7 +397,7 @@ class Agent:
                     status, text = turn.terminal
                     return Answer(question, status, text)
                 messages.append({"role": "tool", "tool_call_id": tool_call.id, "content": content})
-        return Answer(question, "failed", FAILED_TEXT)
+        return Answer(question, "failed", FAILED_TEXT, error="Agent stopped: step_limit")
 
     def _announce(self, turn: _Turn) -> None:
         match turn.phase:
@@ -479,7 +492,8 @@ class Agent:
     def _finish(self, question: str, turn: _Turn, text: str) -> Answer:
         result = turn.result
         if result is None:
-            return Answer(question, "failed", FAILED_TEXT)
+            why = "tool_call_as_text" if TOOL_CALL_AS_TEXT.search(text) else "no_query"
+            return Answer(question, "failed", FAILED_TEXT, error=f"Agent stopped: {why}")
         base = {
             "sql": result.sql,
             "tables": result.tables,

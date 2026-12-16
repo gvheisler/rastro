@@ -1,9 +1,13 @@
+import csv
+import time
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
+from rastro import gold as goldlib
+from rastro.agent.record import AskContext
 from rastro.agent.run import Answer, build_agent
 from rastro.agent.tools import format_table
 from rastro.auth import hash_password
@@ -18,7 +22,7 @@ from rastro.bench import (
     usd,
 )
 from rastro.config import RAW_DIR, get_settings
-from rastro.db import apply_sql, connect
+from rastro.db import apply_sql, connect, connect_readonly
 from rastro.ingest.federal import FILES, load_raw
 from rastro.ingest.load import SchemaMismatchError
 from rastro.ingest.transferegov import (
@@ -218,12 +222,21 @@ def _models_table(catalog: ModelCatalog, specs: list[ModelSpec]) -> str:
             spec.model,
             "?" if spec.price_in is None else f"{spec.price_in:g}",
             "?" if spec.price_out is None else f"{spec.price_out:g}",
-            "yes" if catalog.open_to_guests(spec) else "no",
-            catalog.missing(spec) or "ok",
+            "yes" if spec.listed and catalog.open_to_guests(spec) else "no",
+            _status(catalog, spec),
         ]
         for spec in specs
     ]
     return align(header, rows)
+
+
+def _status(catalog: ModelCatalog, spec: ModelSpec) -> str:
+    status = catalog.missing(spec) or "ok"
+    if not spec.listed:
+        return f"{status} (só reserva)"
+    if spec.fallback:
+        return f"{status} (reserva: {spec.fallback})"
+    return status
 
 
 def _ping_model(catalog: ModelCatalog, spec: ModelSpec) -> bool:
@@ -241,6 +254,7 @@ def _ping_model(catalog: ModelCatalog, spec: ModelSpec) -> bool:
         f"OK    {spec.id:<20} {result.latency_s:>6.1f}s  "
         f"{reply.input_tokens} in / {reply.output_tokens} out  US$ {usd(result.cost_usd)}"
         + ("" if result.called_tool else "  (answered without calling the tool)")
+        + (f"  (reserva: {reply.served.model_id})" if reply.served else "")
     )
     return True
 
@@ -296,3 +310,134 @@ def bench(
                 err=True,
             )
     typer.echo(summary_table(summarize(results)))
+
+
+GOLD_FILE = Path("bench/ouro_dev.toml")
+
+
+@app.command()
+def gold(
+    model_ids: Annotated[str, typer.Option("--models", help="Model ids separated by commas.")],
+    tag: Annotated[str, typer.Option(help="Name stored with every answer of this run.")],
+    gold_file: Annotated[
+        Path, typer.Option("--file", exists=True, dir_okay=False, help="Gold set (TOML).")
+    ] = GOLD_FILE,
+    runs: Annotated[int, typer.Option(min=1, help="Times each question is asked.")] = 1,
+    csv_path: Annotated[
+        Path | None, typer.Option("--csv", help="New file for one CSV row per answer.")
+    ] = None,
+    pause: Annotated[
+        float,
+        typer.Option(min=0, help="Seconds to wait after each answer (for rate-limited accounts)."),
+    ] = 0,
+) -> None:
+    """Ask the gold set to several models and judge each answer against the reference SQL.
+
+    Prints accuracy, time, tokens, cost and provider per model; `gold-report` turns the CSV
+    into a Markdown page.
+    """
+    try:
+        questions = goldlib.load_gold(gold_file)
+    except goldlib.GoldError as error:
+        raise _fail(str(error)) from error
+    names = list(dict.fromkeys(name.strip() for name in model_ids.split(",") if name.strip()))
+    if not names:
+        raise _fail("No models given.")
+    catalog = _load_catalog()
+    try:
+        llms = [(name, catalog.build(name)) for name in names]
+        agent = build_agent(names[0])
+        output = csv_path.open("x", encoding="utf-8", newline="") if csv_path else nullcontext()
+    except FileExistsError as error:
+        raise _fail(f"{csv_path} already exists; choose another name.") from error
+    except (CatalogError, LLMError, OSError) as error:
+        raise _fail(str(error)) from error
+
+    with connect_readonly() as conn:
+        keys = {q.id: goldlib.references(conn, q) for q in questions}
+    for q in questions:
+        if q.kind != "refusal" and not any(keys[q.id]):
+            raise _fail(f"{q.id}: the reference SQL returns no rows.")
+        if moved := goldlib.drift(q, keys[q.id]):
+            typer.echo(
+                f"warning: {q.id}: {', '.join(moved)} no longer in the reference result", err=True
+            )
+
+    context = AskContext(source="bench", run_tag=tag)
+    rows: list[dict[str, str]] = []
+    total = len(names) * runs * len(questions)
+    with output as file:
+        writer = csv.writer(file) if file else None
+        if writer:
+            writer.writerow(goldlib.COLUMNS)
+        for model_id, llm in llms:
+            for run in range(1, runs + 1):
+                for q in questions:
+                    answer = agent.ask(q.question, llm=llm, context=context)
+                    verdict = goldlib.judge(q, answer, keys[q.id])
+                    row = goldlib.csv_row(tag, model_id, run, q, answer, verdict)
+                    rows.append(dict(zip(goldlib.COLUMNS, map(str, row), strict=True)))
+                    if writer and file:
+                        writer.writerow(row)
+                        file.flush()
+                    typer.echo(
+                        f"[{len(rows)}/{total}] {model_id} run {run} {q.id}: "
+                        f"{'ok' if verdict.correct else 'ERRADO'} ({answer.status}, "
+                        f"{answer.latency_s:.1f}s, {answer.provider or '?'})"
+                        + (f" {answer.error}" if answer.error else ""),
+                        err=True,
+                    )
+                    time.sleep(pause)
+    typer.echo(_gold_table(rows))
+
+
+def _gold_table(rows: list[dict[str, str]]) -> str:
+    summaries = goldlib.summarize(rows)
+    tags = {s.tag for s in summaries}
+    header = ["model", "n", "acerto", "dados", "recusas", "cita", "falhas", "p50_s", "p95_s"]
+    header += ["tok_in", "cache", "tok_out", "cost/q", "provedores"]
+    body = [
+        [
+            goldlib.label(s, tags),
+            str(s.n),
+            goldlib.percent(s.correct, s.n),
+            goldlib.percent(s.answerable_correct, s.answerable),
+            goldlib.percent(s.refusals_correct, s.refusals),
+            goldlib.percent(s.cited, s.cited_of),
+            str(s.failed),
+            f"{s.latency_p50:.1f}",
+            f"{s.latency_p95:.1f}",
+            f"{s.input_tokens:.0f}",
+            goldlib.percent(round(s.cached_tokens), round(s.input_tokens)),
+            f"{s.output_tokens:.0f}",
+            usd(s.cost_per_question),
+            goldlib.providers_text(s.providers),
+        ]
+        for s in summaries
+    ]
+    return align(header, body)
+
+
+@app.command("gold-report")
+def gold_report(
+    csv_paths: Annotated[
+        list[Path], typer.Argument(exists=True, dir_okay=False, help="CSVs of `gold`.")
+    ],
+    markdown: Annotated[
+        Path | None, typer.Option("--md", help="New Markdown file; without it, print.")
+    ] = None,
+    title: Annotated[str, typer.Option(help="Title of the report.")] = "Métricas do agente",
+) -> None:
+    """Join the CSVs of `gold` runs into one Markdown report: accuracy, time, tokens, cost."""
+    rows = goldlib.read_rows(csv_paths)
+    if not rows:
+        raise _fail("The CSVs have no answers.")
+    text = goldlib.report_markdown(rows, title)
+    if markdown is None:
+        typer.echo(text)
+        return
+    try:
+        with markdown.open("x", encoding="utf-8") as file:
+            file.write(text)
+    except FileExistsError as error:
+        raise _fail(f"{markdown} already exists; choose another name.") from error

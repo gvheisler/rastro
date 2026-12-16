@@ -325,8 +325,8 @@ def _bars(c: _Context, category: _Dimension) -> ChartSpec | NoChart:
         for name, row in zip(names, rows, strict=True)
         if row[m.index] is not None
     ]
-    title = c.title(DIMENSIONS.get(category.name, category.name.replace("_", " ")))
-    return _spec(c, "bars", title, "item", points, names, "category", notes, False)
+    word = DIMENSIONS.get(category.name, category.name.replace("_", " "))
+    return _spec(c, "bars", c.title(word), word, points, names, "category", notes, False)
 
 
 def _spec(
@@ -473,7 +473,7 @@ def _filters(select: exp.Select) -> tuple[list[str], bool]:
         column = node.this.name.lower() if isinstance(node.this, exp.Column) else ""
         literal = node.args.get("expression")
         value = literal.name if isinstance(literal, exp.Literal) else None
-        if column == "localidade_tipo" or isinstance(node, exp.Not):
+        if column == "localidade_tipo" or isinstance(node, exp.Not) or _is_not_null(node):
             continue
         if column in DIMENSIONS and isinstance(node, exp.In) and not node.args.get("query"):
             continue  # The chosen names are the series or the bars.
@@ -481,6 +481,8 @@ def _filters(select: exp.Select) -> tuple[list[str], bool]:
             found.append(value)
         elif column in YEAR_COLUMNS and value and isinstance(node, exp.GTE):
             found.append(f"desde {value}")
+        elif column in YEAR_COLUMNS and _is_literal_list(node):
+            found.append(" e ".join(item.name for item in node.expressions))
         elif column in YEAR_COLUMNS and isinstance(node, exp.Between):
             found.append(f"{node.args['low'].name} a {node.args['high'].name}")
         elif column in DIMENSIONS and value and isinstance(node, exp.EQ):
@@ -488,6 +490,20 @@ def _filters(select: exp.Select) -> tuple[list[str], bool]:
         else:
             others = True
     return found, others
+
+
+def _is_not_null(node: exp.Expression) -> bool:
+    """`x IS NOT NULL`, which only drops empty rows and changes no number worth a note."""
+    return isinstance(node, exp.Is) and bool(node.args.get("negate"))
+
+
+def _is_literal_list(node: exp.Expression) -> bool:
+    return (
+        isinstance(node, exp.In)
+        and not node.args.get("query")
+        and bool(node.expressions)
+        and all(isinstance(item, exp.Literal) for item in node.expressions)
+    )
 
 
 def _conjuncts(node: exp.Expression) -> list[exp.Expression]:

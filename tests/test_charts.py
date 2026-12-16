@@ -54,6 +54,35 @@ def test_a_ranking_is_bars_in_the_order_of_the_query():
     assert spec.notes[0] == "Os 3 maiores por valor pago."
 
 
+def test_bars_name_what_they_compare_not_just_item():
+    rows = [("SÃO JOSÉ", Decimal(9)), ("JOINVILLE", Decimal(5)), ("ITÁ", Decimal(1))]
+    assert chart(RANKING, rows).x_label == "município"
+    by_function = "select funcao, sum(valor_pago) as total from emendas group by funcao"
+    assert chart(by_function, [("Saúde", Decimal(9)), ("Educação", Decimal(5))]).x_label == "função"
+
+
+def test_not_null_is_not_reported_as_another_filter():
+    sql = (
+        "select municipio, sum(valor_pago) as total from valores_por_municipio "
+        "where ano = 2024 and municipio is not null group by municipio order by total desc limit 3"
+    )
+    rows = [("SÃO JOSÉ", Decimal(9)), ("JOINVILLE", Decimal(5)), ("ITÁ", Decimal(1))]
+    assert not any("outros filtros" in note for note in chart(sql, rows).notes)
+    assert any("outros filtros" in n for n in chart(sql.replace("not null", "null"), rows).notes)
+
+
+def test_a_list_of_years_is_not_reported_as_other_filters():
+    sql = (
+        "select ano, tipo_emenda, sum(valor_pago) as total from emendas "
+        "where municipio = 'JOINVILLE' and ano in (2023, 2024) group by ano, tipo_emenda"
+    )
+    rows = [(y, f"Tipo {i}", Decimal(10 - i)) for y in (2023, 2024) for i in range(3)]
+    spec = chart(sql, rows)
+    assert isinstance(spec, ChartSpec)
+    assert not any("outros filtros" in note for note in spec.notes)
+    assert "2023 e 2024" in spec.title
+
+
 def test_year_and_type_are_stacked_with_the_rest_grouped():
     rows = [(y, f"Tipo {i}", Decimal(10 - i)) for y in (2022, 2023) for i in range(7)]
     spec = chart(BY_TYPE, rows)

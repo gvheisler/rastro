@@ -9,7 +9,14 @@ Message = dict[str, Any]
 
 
 class LLMError(RuntimeError):
-    """The model server could not produce a reply."""
+    """The model server could not produce a reply. `status` is the HTTP status when there was
+    one; None when the server could not be reached at all."""
+
+    def __init__(self, message: str = "", status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+        # Set when a fallback model was the one that failed.
+        self.served: Served | None = None
 
 
 @dataclass(frozen=True)
@@ -18,6 +25,15 @@ class ToolCall:
     name: str
     arguments: dict[str, Any]
     error: str | None = None
+
+
+@dataclass(frozen=True)
+class Served:
+    """Which model really answered, when it was not the one asked for (a fallback)."""
+
+    model_id: str
+    provider: str
+    model: str
 
 
 @dataclass(frozen=True)
@@ -30,6 +46,7 @@ class Completion:
     cached_input_tokens: int = 0
     # Cost the provider itself reported for this call (OpenRouter does), in USD.
     cost_usd: float | None = None
+    served: Served | None = None
 
 
 class ReplayCache:

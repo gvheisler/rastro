@@ -60,7 +60,8 @@ def test_format_result_is_compact_and_limits_rows(readonly):
     lines = text.splitlines()
     assert lines[0] == "autor | ano | valor_pago"
     assert len([line for line in lines if " | " in line]) == 4
-    assert "showing 3 of 200 rows" in text
+    assert "showing 3 of the first 200 rows" in text
+    assert "200 is not a total" in text and "count(*)" in text
 
 
 def test_format_result_says_when_there_are_no_rows(readonly):

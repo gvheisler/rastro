@@ -64,7 +64,9 @@ class AnthropicClient:
                 self._client = anthropic.Anthropic(**self._options)
             response = self._client.messages.create(**request)
         except anthropic.APIStatusError as error:
-            raise LLMError(f"Claude API returned {error.status_code}: {error.message}") from error
+            raise LLMError(
+                f"Claude API returned {error.status_code}: {error.message}", error.status_code
+            ) from error
         except anthropic.APIConnectionError as error:
             raise LLMError(f"Could not reach the Claude API: {error}") from error
         except (anthropic.AnthropicError, TypeError) as error:

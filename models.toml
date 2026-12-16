@@ -91,6 +91,7 @@ price_in = 4.0
 price_out = 20.0
 price_cached_in = 0.2
 effort = "medium"
+fallback = "claude-opus-or"
 
 [[models]]
 id = "claude-sonnet"
@@ -101,6 +102,7 @@ price_in = 2.0
 price_out = 10.0
 price_cached_in = 0.1
 effort = "medium"
+fallback = "claude-sonnet-or"
 
 # Preço para prompts de até 100 mil tokens, bem acima do que o agente envia.
 [[models]]
@@ -112,6 +114,7 @@ price_in = 0.1
 price_out = 0.5
 price_cached_in = 0.01
 effort = "medium"
+fallback = "claude-haiku-or"
 public = true
 
 # --- OpenRouter ---------------------------------------------------------------
@@ -156,6 +159,9 @@ temperature = 0
 extra_body = { reasoning = { effort = "low" }, max_tokens = 8000, provider = { require_parameters = true } }
 public = true
 
+# Fora da lista do convidado (testado em 2026-12-16, 16 perguntas): em 4 delas escreveu a
+# chamada de ferramenta como texto (`<function/run_sql>{...}`) e o agente falhou; omitiu um
+# filtro de ano numa resposta e custou 28 vezes o mistral-small. O admin ainda o escolhe.
 [[models]]
 id = "llama-70b"
 provider = "openrouter"
@@ -166,7 +172,6 @@ price_out = 0.79
 price_cached_in = 0.295
 temperature = 0
 extra_body = { max_tokens = 8000, provider = { require_parameters = true } }
-public = true
 
 [[models]]
 id = "mistral-small"
@@ -179,3 +184,46 @@ price_cached_in = 0.015
 temperature = 0
 extra_body = { reasoning = { effort = "none" }, max_tokens = 8000, provider = { require_parameters = true } }
 public = true
+
+# Reserva dos Claude: o mesmo modelo no OpenRouter. O app usa a chave da Anthropic e só passa
+# para estes quando a API dela falha (fora do ar, sem crédito, chave recusada, sobrecarga) ou
+# quando falta ANTHROPIC_API_KEY. `listed = false`: não aparecem para escolher.
+# `cache_prompt = true` marca o prompt do sistema para o cache: sem isso o OpenRouter cobra o
+# prompt inteiro a cada chamada (o Sonnet saiu 8 vezes mais caro, US$ 0,051 por pergunta contra
+# US$ 0,005). O teto de gasto diário (RASTRO_DAILY_BUDGET_USD) vale também para a reserva.
+
+[[models]]
+id = "claude-opus-or"
+provider = "openrouter"
+model = "anthropic/claude-opus-5.5"
+label = "Claude Opus 5.5 (OpenRouter)"
+price_in = 4.0
+price_out = 20.0
+price_cached_in = 0.2
+extra_body = { reasoning = { effort = "medium" }, max_tokens = 8000, provider = { require_parameters = true } }
+listed = false
+cache_prompt = true
+
+[[models]]
+id = "claude-sonnet-or"
+provider = "openrouter"
+model = "anthropic/claude-sonnet-5.5"
+label = "Claude Sonnet 5.5 (OpenRouter)"
+price_in = 2.0
+price_out = 10.0
+price_cached_in = 0.1
+extra_body = { reasoning = { effort = "medium" }, max_tokens = 8000, provider = { require_parameters = true } }
+listed = false
+cache_prompt = true
+
+[[models]]
+id = "claude-haiku-or"
+provider = "openrouter"
+model = "anthropic/claude-haiku-5.5"
+label = "Claude Haiku 5.5 (OpenRouter)"
+price_in = 0.1
+price_out = 0.5
+price_cached_in = 0.01
+extra_body = { reasoning = { effort = "medium" }, max_tokens = 8000, provider = { require_parameters = true } }
+listed = false
+cache_prompt = true

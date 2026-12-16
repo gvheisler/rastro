@@ -66,6 +66,13 @@ class ModelSpec:
     # Whether guests may pick it (RASTRO_USER_MODELS overrides).
     public: bool = False
     notes: str = ""
+    # Id of the model that answers instead when this one's provider fails (out of service, no
+    # credit, rejected key) or is not configured here. Usually the same model on OpenRouter.
+    fallback: str | None = None
+    # False for a model that exists only as someone's fallback: it is not offered in the app.
+    listed: bool = True
+    # Mark the system prompt for the provider's cache (Claude behind an OpenAI-style API).
+    cache_prompt: bool = False
 
     @property
     def name(self) -> str:
@@ -112,6 +119,13 @@ class ModelCatalog:
         for model in models:
             if model.provider not in self._providers:
                 raise CatalogError(f"model {model.id!r} names unknown provider {model.provider!r}")
+        for model in models:
+            reserve = self._models.get(model.fallback) if model.fallback else None
+            if model.fallback and (reserve is None or reserve.fallback or reserve is model):
+                raise CatalogError(
+                    f"model {model.id!r} has fallback {model.fallback!r}, which is unknown, "
+                    "is itself or has a fallback of its own"
+                )
         if settings.legacy_llm or not models:
             self._add_env_model()
 
@@ -142,7 +156,12 @@ class ModelCatalog:
         return provider.base_url
 
     def missing(self, spec: ModelSpec) -> str | None:
-        """Why the model cannot be used here, or None when it can."""
+        """Why the model cannot be used here, or None when it can. A model whose provider is
+        not configured still works when its fallback is."""
+        reason = self._missing_own(spec)
+        return reason if reason and self._reserve(spec) is None else None
+
+    def _missing_own(self, spec: ModelSpec) -> str | None:
         provider = self.provider(spec)
         if provider.kind == "openai" and not self.base_url(spec):
             return f"{provider.base_url_env or 'base_url'} vazio"
@@ -150,12 +169,17 @@ class ModelCatalog:
             return f"falta {provider.api_key_env}"
         return None
 
+    def _reserve(self, spec: ModelSpec) -> ModelSpec | None:
+        """The fallback model of `spec`, when there is one and its provider is configured."""
+        reserve = self._models.get(spec.fallback) if spec.fallback else None
+        return reserve if reserve and self._missing_own(reserve) is None else None
+
     def available(self) -> list[ModelSpec]:
         return [spec for spec in self if self.missing(spec) is None]
 
     def for_role(self, role: Role) -> list[ModelSpec]:
         """Models this kind of user may pick: all configured ones for the admin."""
-        models = self.available()
+        models = [spec for spec in self.available() if spec.listed]
         return models if role == "admin" else [spec for spec in models if self.open_to_guests(spec)]
 
     def open_to_guests(self, spec: ModelSpec) -> bool:
@@ -177,14 +201,24 @@ class ModelCatalog:
         return next(iter(offered.values()), None)
 
     def build(self, model: str | ModelSpec) -> LLMClient:
-        """A client for the model, reused across calls. Raises ModelUnavailable when its
-        provider is not configured."""
+        """A client for the model, reused across calls. Raises ModelUnavailable when neither
+        its provider nor its fallback's is configured. With a fallback, the client tries the
+        model's own provider first and the fallback's when that one fails."""
         spec = model if isinstance(model, ModelSpec) else self.get(model)
         if spec.id not in self._clients:
-            reason = self.missing(spec)
-            if reason:
-                raise ModelUnavailable(f"model {spec.id} unavailable: {reason}")
-            self._clients[spec.id] = self._client(spec)
+            own = self._missing_own(spec)
+            reserve = self._reserve(spec)
+            if own and reserve is None:
+                raise ModelUnavailable(f"model {spec.id} unavailable: {own}")
+            primary = None if own else self._client(spec)
+            if reserve is None:
+                client = primary
+            else:
+                from rastro.llm.fallback import FallbackClient
+
+                client = FallbackClient(primary, self._client(reserve), reserve, model=spec.model)
+                client.spec = spec  # type: ignore[attr-defined]
+            self._clients[spec.id] = client  # type: ignore[assignment]
         return self._clients[spec.id]
 
     def _client(self, spec: ModelSpec) -> LLMClient:
@@ -215,6 +249,7 @@ class ModelCatalog:
                 temperature=spec.temperature,
                 timeout=settings.llm_timeout_s,
                 max_retries=settings.llm_max_retries,
+                cache_prompt=spec.cache_prompt,
             )
         client.spec = spec
         return client

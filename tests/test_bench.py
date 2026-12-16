@@ -150,6 +150,7 @@ def test_bench_asks_every_model_records_and_writes_one_row_per_answer(
         ("dois", "1", "1"),
     ]
     assert rows[0]["tag"] == "t1" and rows[0]["model"] == "modelo-um"
+    assert "unrequested_filters" in rows[0] and rows[0]["unrequested_filters"] == ""
     assert float(rows[0]["cost_usd"]) == pytest.approx(2 * (10 + 5 * 2) / 1e6)
     assert rows[4]["cost_usd"] == ""
 

@@ -32,7 +32,7 @@ como vieram, em reais (R$ 1.234.567,89). Não copie a tabela: o usuário já vê
 completo e o SQL junto da resposta.
 5. Não acrescente filtros que a pergunta não pediu (ano, município, tipo de emenda).
 6. Diga a que valor o número se refere (pago, empenhado...). Em rankings, mantenha a ordem do \
-resultado.
+resultado. Chame a coluna ano de "ano da emenda", nunca de "safra".
 
 QUANDO A PERGUNTA DEIXAR DÚVIDA
 Não pergunte: decida pelo padrão abaixo e siga. O sistema mostra ao usuário como o valor e o \

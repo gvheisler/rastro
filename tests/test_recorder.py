@@ -99,6 +99,7 @@ def test_a_model_outside_the_catalog_has_no_id_and_no_cost(app_db, recorder):
         (f"Claude API returned 529: {QUESTION}", "Claude API returned 529"),
         (f"Model server sent an unexpected reply: {QUESTION}", None),
         (f"Could not reach the model server at http://x: {QUESTION}", None),
+        ("Agent stopped: step_limit", "Agent stopped: step_limit"),
         (f"{QUESTION}: not understood", "error"),
         (QUESTION, "error"),
     ],

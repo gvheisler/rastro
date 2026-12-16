@@ -20,6 +20,7 @@ _ERROR_KIND = re.compile(
     r"|Could not reach the (?:Claude API|model server)\b"
     r"|Model server sent an unexpected reply\b"
     r"|Claude API\b"
+    r"|Agent stopped: [a-z_]+"
 )
 UNKNOWN_ERROR = "error"
 

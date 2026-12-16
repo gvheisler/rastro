@@ -165,9 +165,14 @@ def format_table(
     lines = [" | ".join(columns)]
     lines += [" | ".join(_cell(value) for value in row) for row in rows[:max_rows]]
     if len(rows) > max_rows:
-        lines.append(f"(showing {max_rows} of {len(rows)} rows)")
+        # A cut result has more rows than it shows: its row count is the limit, not a total.
+        of = f"the first {len(rows)}" if truncated else str(len(rows))
+        lines.append(f"(showing {max_rows} of {of} rows)")
     if truncated:
-        lines.append(f"(result cut at {MAX_ROWS} rows)")
+        lines.append(
+            f"(result cut at {MAX_ROWS} rows: the table has more, so {MAX_ROWS} is not a total; "
+            "to count rows or items use count(*) in a query)"
+        )
     return "\n".join(lines)
 
 

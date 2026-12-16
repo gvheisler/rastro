@@ -281,3 +281,18 @@ def test_reasoning_blocks_go_back_with_their_tool_call():
     client.complete([*MESSAGES, other, turn], TOOLS)
     assert bodies[1]["messages"] == [*MESSAGES, other, {**turn, "reasoning_details": details}]
     assert "reasoning_details" not in turn
+
+
+def test_the_system_prompt_is_marked_for_the_provider_cache_only_when_asked():
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content)["messages"])
+        return reply({"role": "assistant", "content": "ola"})
+
+    messages = [{"role": "system", "content": "regras"}, *MESSAGES]
+    client_for(handler).complete(messages, TOOLS)
+    client_for(handler, cache_prompt=True).complete(messages, TOOLS)
+    assert sent[0] == messages
+    block = {"type": "text", "text": "regras", "cache_control": {"type": "ephemeral"}}
+    assert sent[1] == [{"role": "system", "content": [block]}, *MESSAGES]

@@ -147,9 +147,8 @@ def _color(spec: ChartSpec, colors: Palette) -> Any:
 
 
 def _tooltip(spec: ChartSpec) -> list[alt.Tooltip]:
-    names = {"ano": "Ano", "mês": "Mês", "item": "Item"}
     return [
-        alt.Tooltip("x:N", title=names.get(spec.x_label, spec.x_label)),
+        alt.Tooltip("x:N", title=spec.x_label[:1].upper() + spec.x_label[1:]),
         alt.Tooltip("series:N", title="Valor" if len(spec.series) == 1 else "Série"),
         alt.Tooltip("exact:N", title="Exato"),
         alt.Tooltip("source:N", title="Fonte"),
