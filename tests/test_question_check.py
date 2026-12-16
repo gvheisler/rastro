@@ -3,6 +3,7 @@ import pytest
 from rastro.agent.question_check import (
     counts_rows_of_emendas,
     misplaced_municipal_payment,
+    misspelt_municipalities,
     unlabelled_totals,
     unrequested_filters,
     unrequested_values,
@@ -287,3 +288,25 @@ def test_totals_joined_by_union_need_a_label(query, expected):
 def test_counting_the_rows_of_emendas_is_not_counting_amendments(query, expected):
     assert counts_rows_of_emendas(query, "Quantas emendas existem?") is expected
     assert not counts_rows_of_emendas(query, "Quantas linhas existem?")
+
+
+NAMES = ["ITAJAÍ", "JOINVILLE", "SÃO JOSÉ", "SÃO JOÃO DO SUL", "ITÁ"]
+
+
+@pytest.mark.parametrize(
+    ("condition", "expected"),
+    [
+        ("municipio = 'ITAJAI'", {"ITAJAI": "ITAJAÍ"}),
+        ("municipio = 'Joinville'", {"Joinville": "JOINVILLE"}),
+        ("municipio = 'JOINVILE'", {"JOINVILE": "JOINVILLE"}),
+        ("municipio in ('ITA', 'JOINVILLE')", {"ITA": "ITÁ"}),
+        ("municipio = 'JOINVILLE'", {}),
+        ("municipio = 'CURITIBA'", {}),
+        ("municipio ilike '%ITAJAI%'", {}),
+        ("autor = 'ITAJAI'", {}),
+        ("municipio = ", {}),
+    ],
+)
+def test_municipalities_are_matched_to_the_spelling_of_the_data(condition, expected):
+    query = f"select sum(valor_pago) from valores_por_municipio where {condition}"
+    assert misspelt_municipalities(query, NAMES) == expected

@@ -62,6 +62,7 @@ STEP_TEXT: dict[StepKind, tuple[str, str]] = {
     "wrong_table": ("table_view", "Trocando para a tabela que tem os valores por município"),
     "unlabelled": ("label", "Pedindo um rótulo para cada total, para não trocar os valores"),
     "row_count": ("pin", "Ajustando a conta para emendas, não linhas"),
+    "spelling": ("spellcheck", "Corrigindo a grafia do município"),
     "sql_error": ("build", "A consulta deu erro, corrigindo"),
     "answer": ("article", "Lendo o resultado e escrevendo a resposta"),
     "verify": ("fact_check", "Conferindo os números do texto"),

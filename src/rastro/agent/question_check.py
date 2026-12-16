@@ -1,6 +1,8 @@
 import logging
 import re
 import unicodedata
+from collections.abc import Sequence
+from difflib import get_close_matches
 
 import sqlglot
 from sqlglot import exp
@@ -113,6 +115,23 @@ def counts_rows_of_emendas(query: str, question: str) -> bool:
             ):
                 return True
     return False
+
+
+def misspelt_municipalities(query: str, names: Sequence[str]) -> dict[str, str]:
+    """Municipalities compared by a spelling the data does not have, with the one it has."""
+    root = _parse(query)
+    if root is None:
+        return {}
+    known = {_plain(name): name for name in names}
+    found = {}
+    for node in root.find_all(exp.EQ, exp.In):
+        if not any(column.name.lower() == "municipio" for column in node.find_all(exp.Column)):
+            continue
+        for written in (literal.name for literal in node.find_all(exp.Literal)):
+            close = get_close_matches(_plain(written), known, n=1, cutoff=0.9)
+            if close and known[close[0]] != written:
+                found[written] = known[close[0]]
+    return found
 
 
 def value_assumption(query: str, asked: str) -> str | None:

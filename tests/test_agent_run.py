@@ -1,11 +1,12 @@
 import json
+import unicodedata
 from decimal import Decimal
 
 import pytest
 
 from rastro.agent.run import Agent, no_results_text, unverified_numbers
 from rastro.llm import Completion, LLMError, ToolCall
-from support import ScriptedLLM, call, say, sql
+from support import ScriptedLLM, call, say, scalar, sql
 
 
 def agent_for(readonly, *completions, **kwargs):
@@ -581,4 +582,20 @@ def test_a_rewrite_does_not_use_up_the_steps_of_the_model(readonly):
     right = "select municipio, sum(valor_pago) as t from valores_por_municipio group by municipio"
     llm = ScriptedLLM(sql(wrong), sql(right), say("Segue."))
     answer = Agent(llm, readonly, max_steps=2).ask("Quanto foi pago por município?")
+    assert answer.status == "answered"
+
+
+def test_a_municipality_written_another_way_is_sent_back_with_the_right_name(readonly):
+    name = scalar(
+        readonly,
+        "select municipio from mart.valores_por_municipio "
+        "where municipio ~ '[ÁÃÇÉÍÓÚ]' order by municipio limit 1",
+    )
+    template = "select sum(valor_pago) as t from valores_por_municipio where municipio = '{}'"
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    agent, llm = agent_for(
+        readonly, sql(template.format(plain)), sql(template.format(name)), say("Segue.")
+    )
+    answer = agent.ask(f"Quanto recebeu {plain}?")
+    assert name in llm.calls[1][-1]["content"]
     assert answer.status == "answered"

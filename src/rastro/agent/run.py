@@ -19,6 +19,7 @@ from rastro.agent.prompt import system_prompt
 from rastro.agent.question_check import (
     counts_rows_of_emendas,
     misplaced_municipal_payment,
+    misspelt_municipalities,
     unlabelled_totals,
     unrequested_filters,
     unrequested_values,
@@ -90,7 +91,8 @@ CLARIFICATION_PUSHBACK = (
 MUNICIPAL_PUSHBACK = (
     "Query not run: emendas names the municipality of only a few rows. For amounts paid to "
     "municipalities use the table valores_por_municipio, which has municipio, ano, autor, "
-    "tipo_emenda, funcao and valor_pago, and no localidade_tipo. Run the query again on it."
+    "tipo_emenda, funcao and valor_pago, and no localidade_tipo. Send one "
+    "SELECT on it, without filtering metodo."
 )
 UNION_PUSHBACK = (
     "Query not run: UNION keeps only the column names of the first part and no fixed order, so "
@@ -113,6 +115,7 @@ StepKind = Literal[
     "wrong_table",
     "unlabelled",
     "row_count",
+    "spelling",
     "sql_error",
     "answer",
     "verify",
@@ -440,6 +443,14 @@ class Agent:
             turn.begin("unrequested_filter")
             turn.phase = "blocked"
             return _unrequested_message(unasked, values)
+        names = misspelt_municipalities(query, self._places)
+        if names and "spelling" not in turn.rewritten:
+            turn.rewritten.add("spelling")
+            turn.filter_blocks += 1
+            turn.begin("spelling")
+            turn.phase = "blocked"
+            spellings = "; ".join(f"'{wrong}' is '{right}'" for wrong, right in names.items())
+            return f"Query not run: in the data {spellings}. Run it again with that spelling."
         for step, wrong, message in REWRITES:
             # A municipality filter that nobody asked for has to go, not move to another table.
             uncalled = step == "wrong_table" and any("localidade_tipo" in f for f in turn.flagged)
