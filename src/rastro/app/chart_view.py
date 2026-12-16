@@ -93,7 +93,7 @@ def build_chart(
 
 def _height(plot: int, spec: ChartSpec) -> int:
     """Streamlit fits legend and axis inside the height, so they are added to it."""
-    rows = -(-len(spec.series) // 2) if len(spec.series) > 3 else int(len(spec.series) > 1)
+    rows = len(spec.series) if len(spec.series) > 3 else int(len(spec.series) > 1)
     axis = 0 if spec.kind == "bars" else 24
     return plot + axis + (rows * 16 + 8 if rows else 0)
 
@@ -141,7 +141,8 @@ def _scale(spec: ChartSpec, colors: Palette) -> alt.Scale:
 
 def _color(spec: ChartSpec, colors: Palette) -> Any:
     names = [name for name, _ in spec.series]
-    legend = alt.Legend(columns=2 if len(names) > 3 else 0) if len(names) > 1 else None
+    # One name per row: side by side, a phone cuts the second column off.
+    legend = alt.Legend(columns=1 if len(names) > 3 else 0) if len(names) > 1 else None
     return alt.Color("series:N", scale=_scale(spec, colors), sort=names, legend=legend)
 
 
@@ -182,12 +183,12 @@ def _bars(spec: ChartSpec, frame: pd.DataFrame, colors: Palette, narrow: bool) -
         axis=alt.Axis(labelLimit=130 if narrow else 190, domain=False, grid=False),
         scale=alt.Scale(paddingInner=0.28 if grouped else 0.35, paddingOuter=0.1),
     )
-    # Room at the end of the longest bar for its label.
+    # Room at the end of the longest bar for its label, on a phone too.
     top, low = frame["value"].max(), min(frame["value"].min(), 0)
     x = alt.X(
         "value:Q",
         axis=None,
-        scale=alt.Scale(domain=[low, max(top, 0) * (1.7 if narrow else 1.22)], nice=False),
+        scale=alt.Scale(domain=[low, max(top, 0) * (1.7 if narrow else 1.4)], nice=False),
     )
     base = alt.Chart(frame).encode(y=y, x=x, tooltip=_tooltip(spec))
     if grouped:
