@@ -84,7 +84,10 @@ def render(user: User) -> None:
     answers: list[Answer] = st.session_state.answers
 
     question = st.chat_input(
-        "Pergunte sobre as emendas", max_chars=services.settings().rastro_max_question_chars
+        "Pergunte sobre as emendas",
+        max_chars=services.settings().rastro_max_question_chars,
+        # A second message would cancel the answer in progress, already paid for.
+        submit_mode="disable",
     )
     question = question or st.session_state.pop("pending", None)
     question = question.strip() if question else None
@@ -335,6 +338,11 @@ def render_error(text: str, detail: str | None, user: User) -> None:
             st.code(redact(detail), language=None)
 
 
+def without_images(text: str) -> str:
+    """Model text must not make the browser fetch an address: images become plain links."""
+    return text.replace("![", "[")
+
+
 def with_title(text: str) -> str:
     """The first paragraph of the agent's fixed messages is a title."""
     title, _, body = text.partition("\n\n")
@@ -372,7 +380,8 @@ def render_body(answer: Answer, number: int, user: User) -> None:
         text = UNAVAILABLE if answer.error and not user.is_admin else answer.text
         render_error(text, answer.error, user)
         return
-    st.markdown(with_title(answer.text) if answer.status == "no_results" else answer.text)
+    text = with_title(answer.text) if answer.status == "no_results" else answer.text
+    st.markdown(without_images(text))
     if answer.unverified_numbers:
         brand.notice(
             "warning",
@@ -493,7 +502,7 @@ def show_table(result: Answer | QueryResult) -> None:
 
 
 def table(result: Answer | QueryResult) -> tuple[Styler, dict[str, Any]]:
-    frame = pd.DataFrame(result.rows, columns=list(result.columns))
+    frame = pd.DataFrame(result.rows, columns=unique_names(result.columns))
     config, decimals = {}, {}
     for name in frame.columns:
         values = frame[name].dropna()
@@ -511,6 +520,14 @@ def table(result: Answer | QueryResult) -> tuple[Styler, dict[str, Any]]:
             precision=places, decimal=",", thousands=".", na_rep="", subset=[name]
         )
     return styler, config
+
+
+def unique_names(columns: tuple[str, ...]) -> list[str]:
+    """Two totals without an alias are both "sum", and the table refuses repeated names."""
+    names: list[str] = []
+    for position, name in enumerate(columns, start=1):
+        names.append(f"{name} ({position})" if name in names else name)
+    return names
 
 
 def decimal_places(values: pd.Series) -> int:

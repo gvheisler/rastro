@@ -7,6 +7,7 @@ from streamlit.testing.v1 import AppTest
 
 from rastro.agent.run import Agent
 from rastro.app import chart_view, chat, services
+from rastro.app.chat import unique_names, without_images
 from rastro.llm import LLMError
 from support import ScriptedLLM, call, say, sql
 
@@ -372,3 +373,8 @@ def test_an_overview_shows_charts_and_says_no_model_wrote_it(monkeypatch, readon
     assert len(at.metric) == 2
     assert len(at.get("vega_lite_chart")) >= 2
     assert any("consultas fixas, sem modelo" in c.value for c in at.caption)
+
+
+def test_repeated_column_names_do_not_break_the_table():
+    assert unique_names(("sum", "sum", "ano")) == ["sum", "sum (2)", "ano"]
+    assert without_images("veja ![x](https://host/q)") == "veja [x](https://host/q)"
