@@ -574,3 +574,11 @@ def test_totals_that_cannot_be_told_apart_are_sent_back(readonly):
     assert "UNION" in llm.calls[1][-1]["content"]
     assert answer.columns == ("ano", "t")
     assert answer.filter_blocks == 1
+
+
+def test_a_rewrite_does_not_use_up_the_steps_of_the_model(readonly):
+    wrong = "select municipio, sum(valor_pago) as t from emendas group by municipio"
+    right = "select municipio, sum(valor_pago) as t from valores_por_municipio group by municipio"
+    llm = ScriptedLLM(sql(wrong), sql(right), say("Segue."))
+    answer = Agent(llm, readonly, max_steps=2).ask("Quanto foi pago por município?")
+    assert answer.status == "answered"

@@ -359,7 +359,8 @@ class Agent:
         messages.append({"role": "user", "content": without_chart_request(question)})
         turn.asked = " ".join([previous.question for previous in history] + [question])
 
-        while turn.steps < self._max_steps:
+        # A rewrite is our request, so it does not use up the model's steps.
+        while turn.steps < self._max_steps + len(turn.rewritten):
             turn.steps += 1
             self._announce(turn)
             completion = llm.complete(messages, TOOL_SPECS)
