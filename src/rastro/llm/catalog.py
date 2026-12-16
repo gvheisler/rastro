@@ -210,7 +210,11 @@ class ModelCatalog:
             reserve = self._reserve(spec)
             if own and reserve is None:
                 raise ModelUnavailable(f"model {spec.id} unavailable: {own}")
-            primary = None if own else self._client(spec)
+            # With a reserve behind it, a failing provider is left at once instead of retried.
+            if own:
+                primary = None
+            else:
+                primary = self._client(spec) if reserve is None else self._client(spec, retries=0)
             if reserve is None:
                 client = primary
             else:
@@ -221,10 +225,11 @@ class ModelCatalog:
             self._clients[spec.id] = client  # type: ignore[assignment]
         return self._clients[spec.id]
 
-    def _client(self, spec: ModelSpec) -> LLMClient:
+    def _client(self, spec: ModelSpec, retries: int | None = None) -> LLMClient:
         provider = self.provider(spec)
         key = self._key(provider)
         settings = self._settings
+        retries = settings.llm_max_retries if retries is None else retries
         client: Any
         if provider.kind == "anthropic":
             from rastro.llm.anthropic_api import AnthropicClient
@@ -235,7 +240,7 @@ class ModelCatalog:
                 base_url=self.base_url(spec),
                 effort=spec.effort,
                 timeout=settings.llm_timeout_s,
-                max_retries=settings.llm_max_retries,
+                max_retries=retries,
                 max_tokens=settings.llm_max_tokens,
             )
         else:
@@ -248,7 +253,7 @@ class ModelCatalog:
                 extra_body=spec.extra_body,
                 temperature=spec.temperature,
                 timeout=settings.llm_timeout_s,
-                max_retries=settings.llm_max_retries,
+                max_retries=retries,
                 cache_prompt=spec.cache_prompt,
             )
         client.spec = spec
