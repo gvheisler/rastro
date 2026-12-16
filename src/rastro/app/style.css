@@ -1,20 +1,17 @@
+/* Only tokens from docs/brand/tokens: no colour is written here. */
 :root {
-    --rastro-accent: #0f4c5c;
-    --rastro-line: color-mix(in srgb, currentColor 14%, transparent);
-    --rastro-tint: color-mix(in srgb, currentColor 5%, transparent);
-    --rastro-muted: #4d5a66;
-}
-@media (prefers-color-scheme: dark) {
-    :root {
-        --rastro-accent: #7cc0d0;
-        --rastro-muted: #a3afb9;
-    }
+    /* The brand's trail: dots that grow until the destination. */
+    --trail-dots:
+        radial-gradient(circle at 1.5px 4px, var(--fill-primary) 1.5px, transparent 2px) 0 0 / 3px 8px no-repeat,
+        radial-gradient(circle at 2px 4px, var(--fill-primary) 2px, transparent 2.5px) 7px 0 / 4px 8px no-repeat,
+        radial-gradient(circle at 2.5px 4px, var(--fill-primary) 2.5px, transparent 3px) 15px 0 / 5px 8px no-repeat;
+    --trail-end: radial-gradient(circle at 4px 4px, var(--fill-accent) 3.75px, transparent 4.25px) 24px 0 / 8px 8px no-repeat;
 }
 
 /* Page */
 [data-testid="stMainBlockContainer"] {
     max-width: 46rem;
-    padding-top: 4rem;
+    padding-top: var(--space-8);
 }
 
 /* Admin pages hold wide tables; the login is a narrow column */
@@ -25,7 +22,7 @@
     max-width: 30rem;
 }
 
-/* Masthead: the name, a short trail under it, and the scope */
+/* Masthead: the name, the trail under it, and the scope */
 .st-key-masthead h1 {
     padding: 0;
     letter-spacing: -0.015em;
@@ -35,47 +32,56 @@
     content: "";
     display: block;
     width: 4.5rem;
-    height: 6px;
-    margin-top: 0.9rem;
+    height: 8px;
+    margin-top: var(--space-4);
     background:
-        radial-gradient(circle at 3px 3px, var(--rastro-accent) 3px, transparent 3.5px) right center / 6px 6px no-repeat,
-        radial-gradient(circle at 1.5px 3px, var(--rastro-accent) 1.5px, transparent 2px) left center / 9px 6px repeat-x;
+        radial-gradient(circle at 4px 4px, var(--fill-accent) 3.75px, transparent 4.25px) right center / 8px 8px no-repeat,
+        radial-gradient(circle at 1.5px 4px, var(--fill-primary) 1.5px, transparent 2px) left center / 9px 8px repeat-x;
     background-clip: border-box, content-box;
     padding-right: 12px;
     box-sizing: border-box;
 }
 .st-key-masthead [data-testid="stCaptionContainer"] {
-    margin-top: 0.75rem;
+    margin-top: var(--space-3);
     opacity: 1;
 }
 .st-key-masthead [data-testid="stCaptionContainer"] p {
-    max-width: 34rem;
-    font-size: 1.0625rem;
-    line-height: 1.55;
-    color: var(--rastro-muted);
+    max-width: 36rem;
+    font-size: 1.125rem;
+    line-height: 28px;
+    color: var(--text-secondary);
+}
+/* The scope of the first screen lingers here, faded, while the first answer runs */
+.st-key-masthead-compact [data-testid="stCaptionContainer"] {
+    display: none;
 }
 .st-key-masthead-compact h1 {
-    padding: 0 0 0.75rem;
-    border-bottom: 1px solid var(--rastro-line);
-    font-size: 1.375rem;
+    padding: 0 0 var(--space-3);
+    border-bottom: 1px solid var(--border-default);
+    font-size: 1.25rem;
     letter-spacing: -0.01em;
+}
+
+/* Secondary text: full opacity, so the contrast is the one the tokens were checked for */
+[data-testid="stCaptionContainer"] {
+    opacity: 1;
+    color: var(--text-muted);
 }
 
 /* Example questions: a plain list with hairlines */
 .st-key-examples {
-    margin-top: 2rem;
+    margin-top: var(--space-6);
     gap: 0;
 }
 .st-key-examples [data-testid="stCaptionContainer"] {
-    opacity: 1;
     margin-bottom: 0;
-    padding-bottom: 0.5rem;
-    border-bottom: 1px solid var(--rastro-line);
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--border-default);
 }
 .st-key-examples [data-testid="stCaptionContainer"] p {
     font-size: 0.8125rem;
     font-weight: 600;
-    color: var(--rastro-muted);
+    color: var(--text-secondary);
 }
 .st-key-examples button {
     min-height: 0;
@@ -83,21 +89,17 @@
     justify-content: flex-start;
     align-items: center;
     border: 0;
-    border-bottom: 1px solid var(--rastro-line);
+    border-bottom: 1px solid var(--border-default);
     border-radius: 0;
     background: transparent;
-    color: inherit;
+    color: var(--text-primary);
     transition: color 150ms ease, padding-left 150ms ease, background-color 150ms ease;
 }
 .st-key-examples button:hover,
 .st-key-examples button:focus-visible {
-    padding-left: 0.75rem;
-    background: var(--rastro-tint);
-    color: var(--rastro-accent);
-}
-.st-key-examples button:focus-visible {
-    outline: 2px solid var(--rastro-accent);
-    outline-offset: -2px;
+    padding-left: var(--space-3);
+    background: var(--bg-subtle);
+    color: var(--text-link);
 }
 .st-key-examples button > div,
 .st-key-examples button span {
@@ -113,110 +115,268 @@
     text-align: left !important;
 }
 
-/* Conversation: the question sits to the right, the answer runs as text */
+/* Buttons */
+[data-testid="stBaseButton-primary"],
+[data-testid="stBaseButton-primaryFormSubmit"] {
+    background: var(--fill-primary);
+    border-color: var(--fill-primary);
+    color: var(--text-on-primary);
+}
+[data-testid="stBaseButton-primary"]:is(:hover, :active, :focus-visible),
+[data-testid="stBaseButton-primaryFormSubmit"]:is(:hover, :active, :focus-visible) {
+    background: var(--fill-primary-hover);
+    border-color: var(--fill-primary-hover);
+    color: var(--text-on-primary);
+}
+[data-testid="stBaseButton-secondary"] {
+    background: var(--bg-surface);
+    border-color: var(--border-control);
+    color: var(--text-primary);
+}
+[data-testid="stBaseButton-secondary"]:is(:hover, :active, :focus-visible) {
+    background: var(--bg-subtle);
+    border-color: var(--border-control);
+    color: var(--text-primary);
+}
+[data-testid="stSidebar"] [data-testid="stBaseButton-tertiary"] {
+    min-height: 40px;
+    padding: 0 var(--space-4);
+    color: var(--text-link);
+}
+[data-testid="stSidebar"] [data-testid="stBaseButton-tertiary"]:is(:hover, :active, :focus-visible) {
+    background: var(--bg-surface);
+}
+[data-testid="stBaseButton-primary"] p,
+[data-testid="stBaseButton-primaryFormSubmit"] p,
+[data-testid="stBaseButton-secondary"] p,
+[data-testid="stSidebar"] [data-testid="stBaseButton-tertiary"] p {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: inherit;
+}
+
+/* Keyboard focus: the same ring everywhere */
+button:focus-visible,
+summary:focus-visible,
+a:focus-visible,
+[data-testid="stSidebarNavLink"]:focus-visible {
+    outline: 2px solid var(--border-focus) !important;
+    outline-offset: 2px;
+    box-shadow: none !important;
+}
+.st-key-examples button:focus-visible {
+    outline-offset: -2px;
+}
+
+/* Fields */
+.react-aria-ComboBox > [role="group"],
+[data-testid="stTextInputRootElement"] {
+    border-color: var(--border-control) !important;
+    background: var(--bg-surface);
+}
+.react-aria-ComboBox > [role="group"]:focus-within,
+[data-testid="stTextInputRootElement"]:focus-within {
+    border-color: var(--border-focus) !important;
+    box-shadow: 0 0 0 1px var(--border-focus);
+}
+[data-testid="stChatInput"] > div {
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+}
+[data-testid="stChatInput"] > div:focus-within {
+    border-color: var(--border-focus);
+    box-shadow: 0 0 0 1px var(--border-focus);
+}
+[data-testid="stChatInput"] textarea::placeholder {
+    color: var(--text-muted);
+    opacity: 1;
+}
+[data-testid="stChatInputSubmitButton"]:not(:disabled) {
+    background: var(--fill-primary);
+    color: var(--text-on-primary);
+}
+
+/* Conversation: the question sits to the right, the answer in a card beside the avatar */
 [data-testid="stChatMessage"] {
     padding: 0;
-    gap: 0;
+    gap: var(--space-3);
     background: transparent;
 }
-[data-testid="stChatMessageAvatarUser"],
-[data-testid="stChatMessageAvatarAssistant"] {
+[data-testid="stChatMessageAvatarUser"] {
     display: none;
 }
 [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
     justify-content: flex-end;
-    margin-top: 1.25rem;
+    margin-top: var(--space-4);
 }
 [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"])
     [data-testid="stChatMessageContent"] {
     flex: 0 1 auto;
     width: auto;
     max-width: 85%;
-    padding: 0.625rem 1rem;
-    border: 1px solid var(--rastro-line);
-    border-radius: 0.75rem 0.75rem 0.125rem 0.75rem;
-    background: var(--rastro-tint);
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-xl) var(--radius-xl) var(--radius-sm) var(--radius-xl);
+    background: var(--bg-user);
+    color: var(--text-primary);
+}
+[data-testid="stChatMessage"]:not(:has([data-testid="stChatMessageAvatarUser"]))
+    > [data-testid="stChatMessageContent"] {
+    min-width: 0;
+    margin: 0;
+    padding: var(--space-3) var(--space-4) var(--space-4);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm) var(--radius-xl) var(--radius-xl) var(--radius-xl);
+    background: var(--bg-surface);
 }
 [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] p {
-    line-height: 1.65;
+    line-height: 1.625;
 }
 
-/* Steps the agent took: one quiet line that opens */
+/* Expanders in an answer: the steps and the SQL, each one quiet line that opens */
 [data-testid="stChatMessage"] [data-testid="stExpander"] details {
     border: 0;
     border-radius: 0;
     background: transparent;
 }
 [data-testid="stChatMessage"] [data-testid="stExpander"] summary {
-    padding: 0.25rem 0;
-    border-radius: 0;
+    padding: var(--space-1) 0;
+    border-radius: var(--radius-sm);
     background: transparent;
     font-size: 0.875rem;
-    color: var(--rastro-muted);
+    color: var(--text-link);
+}
+[data-testid="stChatMessage"] [data-testid="stExpander"] summary p {
+    font-weight: 600;
+}
+[data-testid="stChatMessage"] [data-testid="stExpander"] summary:has([data-testid^="stExpanderIcon"]) {
+    color: var(--text-muted);
+}
+[data-testid="stChatMessage"] [data-testid="stExpander"] summary:has([data-testid^="stExpanderIcon"]) p {
+    font-weight: 400;
 }
 [data-testid="stChatMessage"] [data-testid="stExpander"] summary:hover {
-    color: var(--rastro-accent);
+    color: var(--text-link);
 }
 [data-testid="stChatMessage"] [data-testid="stExpanderDetails"] {
-    margin: 0.25rem 0 0.5rem;
-    padding: 0.25rem 0 0.25rem 1rem;
+    margin: var(--space-1) 0 var(--space-2);
+    padding: var(--space-1) 0;
     border-top: 0;
-    border-left: 2px solid var(--rastro-line);
+}
+[data-testid="stChatMessage"] [data-testid="stExpanderDetails"] p {
     font-size: 0.875rem;
+    line-height: 22px;
+    color: var(--text-secondary);
+}
+[data-testid="stExpanderDetails"] pre {
+    border-radius: var(--radius-md);
+    background: var(--bg-code);
 }
 [data-testid="stExpanderDetails"] pre,
 [data-testid="stExpanderDetails"] code {
+    font-size: 0.875rem;
+    line-height: 22px;
     white-space: pre-wrap !important;
     word-break: break-word;
 }
 
-/* Notes and warnings: a rule on the left instead of a filled box */
-[data-testid="stChatMessage"] [data-testid="stAlertContainer"] {
-    padding: 0.5rem 0 0.5rem 1rem;
-    border-radius: 0;
-    border-left: 2px solid var(--rastro-accent);
-    background: transparent;
-    color: inherit;
+/* Inline code: the theme's size goes below the 13px minimum in small text */
+[data-testid="stMarkdownContainer"] :is(p, li) code {
+    font-size: 0.8125rem;
 }
-[data-testid="stChatMessage"] [data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) {
-    border-left-color: #b7791f;
+
+/* SQL: Streamlit's highlighter uses colours outside the palette */
+[data-testid="stCode"] .token {
+    color: var(--text-primary);
 }
-[data-testid="stChatMessage"] [data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) {
-    border-left-color: #c0392b;
+[data-testid="stCode"] .token:is(.keyword, .function, .operator, .boolean) {
+    color: var(--text-link);
 }
-[data-testid="stChatMessage"] [data-testid="stAlertContainer"] [data-testid="stIconMaterial"] {
-    color: var(--rastro-accent);
+[data-testid="stCode"] .token:is(.string, .number, .punctuation, .comment) {
+    color: var(--text-secondary);
 }
-[data-testid="stChatMessage"] [data-testid="stAlertContainer"] p,
-[data-testid="stChatMessage"] [data-testid="stAlertContainer"] li {
-    font-size: 0.9375rem;
+
+/* The trail stands for the state icon. An error keeps its icon: rust never means error. */
+summary > span > span:has([data-testid="stExpanderIconCheck"], [data-testid="stExpanderIconSpinner"]) {
+    display: none;
+}
+summary > span:has([data-testid="stExpanderIconCheck"], [data-testid="stExpanderIconSpinner"])::before {
+    content: "";
+    flex: none;
+    width: 32px;
+    height: 8px;
+    background: var(--trail-end), var(--trail-dots);
+}
+summary > span:has([data-testid="stExpanderIconSpinner"])::before {
+    background: var(--trail-dots);
+    animation: trail 1.6s steps(4, jump-none) infinite;
+}
+@keyframes trail {
+    from {
+        clip-path: inset(0 100% 0 0);
+    }
+    to {
+        clip-path: inset(0 0 0 0);
+    }
+}
+
+/* Notes and warnings: a filled box with a full border */
+[data-testid="stAlertContainer"] {
+    padding: var(--space-3);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentInfo"]) {
+    background: var(--bg-primary-subtle);
+    color: var(--text-primary);
+}
+[data-testid="stAlertContentInfo"] [data-testid="stIconMaterial"] {
+    color: var(--text-link);
+}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) {
+    background: var(--bg-warning);
+    color: var(--text-warning);
+}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) {
+    background: var(--bg-error);
+    color: var(--text-error);
+}
+[data-testid="stAlertContainer"] [data-testid="stMarkdownContainer"] :is(p, li) {
+    font-size: 0.875rem;
+    line-height: 22px;
+}
+[data-testid="stAlertContentInfo"] li {
+    color: var(--text-secondary);
 }
 
 /* Source and model lines under the table */
 [class*="st-key-meta"] {
-    gap: 0.125rem;
+    gap: 2px;
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border-default);
 }
-[class*="st-key-meta"] p {
+[class*="st-key-meta"] [data-testid="stCaptionContainer"] p {
     font-size: 0.8125rem;
-    line-height: 1.5;
-}
-
-/* Question box */
-[data-testid="stChatInput"] > div {
-    border-radius: 0.75rem;
+    font-weight: 500;
+    line-height: 20px;
 }
 
 /* Sidebar */
+[data-testid="stSidebarNavLink"][aria-current="page"] {
+    background: var(--bg-surface);
+}
 [data-testid="stSidebar"] h3 {
-    padding-bottom: 0.25rem;
-    font-family: inherit;
+    padding-bottom: var(--space-1);
+    font-family: var(--font-sans);
     font-size: 0.8125rem;
     font-weight: 600;
 }
-[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {
+[data-testid="stSidebar"] [data-testid="stMarkdown"] [data-testid="stMarkdownContainer"] p {
     font-size: 0.875rem;
-    line-height: 1.6;
-    color: var(--rastro-muted);
+    line-height: 22px;
+    color: var(--text-secondary);
 }
 
 @media (max-width: 640px) {
@@ -227,5 +387,8 @@
 @media (prefers-reduced-motion: reduce) {
     .st-key-examples button {
         transition: none;
+    }
+    summary > span:has([data-testid="stExpanderIconSpinner"])::before {
+        display: none;
     }
 }
