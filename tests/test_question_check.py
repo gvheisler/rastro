@@ -1,6 +1,7 @@
 import pytest
 
 from rastro.agent.question_check import (
+    misplaced_municipal_payment,
     unrequested_filters,
     unrequested_values,
     value_assumption,
@@ -217,3 +218,26 @@ def test_a_paid_value_by_the_year_of_the_emenda_says_it_is_not_the_payment_date(
 )
 def test_no_year_note_without_a_paid_value_filtered_by_the_year_of_the_emenda(query):
     assert year_assumption(query) is None
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("select municipio, sum(valor_pago) from emendas group by municipio", True),
+        ("select sum(valor_pago) from emendas where municipio = 'ITÁ' and ano = 2024", True),
+        ("select sum(valor_pago) from emendas where localidade_tipo = 'municipio'", True),
+        ("select sum(valor_pago) from emendas where ano = 2024", False),
+        ("select localidade_tipo, sum(valor_pago) from emendas group by localidade_tipo", False),
+        ("select municipio, sum(valor_empenhado) from emendas group by municipio", False),
+        ("select municipio, sum(valor_pago) from valores_por_municipio group by municipio", False),
+        ("select municipio, sum(valor_pago from", False),
+    ],
+)
+def test_municipal_payments_read_from_the_table_that_lacks_them(query, expected):
+    assert misplaced_municipal_payment(query) is expected
+
+
+def test_the_source_of_the_municipality_is_not_filtered_unless_asked():
+    query = "select sum(valor_pago) from valores_por_municipio where metodo = 'publicado'"
+    assert unrequested_filters(query, "Quanto foi pago por município?") == ["metodo = 'publicado'"]
+    assert unrequested_filters(query, "Só o que o Portal publicou por método") == []

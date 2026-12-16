@@ -470,8 +470,9 @@ def test_a_model_that_insists_on_the_filter_gets_its_answer_flagged(readonly):
 
 
 def test_a_question_that_asks_for_the_filter_is_not_challenged(readonly):
-    agent, _ = agent_for(readonly, sql(BY_FUNCTION_IN_CITIES), say("Por função."))
-    answer = agent.ask("Quais funções receberam mais valor pago nos municípios?")
+    query = BY_FUNCTION_IN_CITIES.replace("valor_pago", "valor_empenhado")
+    agent, _ = agent_for(readonly, sql(query), say("Por função."))
+    answer = agent.ask("Quais funções têm mais valor empenhado nos municípios?")
     assert answer.filter_blocks == 0
     assert answer.unrequested_filters == ()
 
@@ -509,3 +510,21 @@ def test_assumptions_are_logged(readonly, tmp_path):
     agent, _ = agent_for(readonly, sql(PAID_SINCE_2020), say("ok"), log_path=log)
     agent.ask("Quanto foi pago desde 2020?")
     assert json.loads(log.read_text().splitlines()[0])["assumptions"] == [YEAR_NOTE]
+
+
+def test_municipal_payments_are_sent_to_their_own_table_once(readonly):
+    wrong = "select municipio, sum(valor_pago) as t from emendas group by municipio"
+    right = "select municipio, sum(valor_pago) as t from valores_por_municipio group by municipio"
+    agent, llm = agent_for(readonly, sql(wrong), sql(right), say("Segue."))
+    answer = agent.ask("Quanto foi pago por município?")
+    assert "valores_por_municipio" in llm.calls[1][-1]["content"]
+    assert answer.tables == ("valores_por_municipio",)
+    assert answer.filter_blocks == 1
+
+
+def test_a_model_that_insists_on_the_wrong_table_still_gets_the_coverage_note(readonly):
+    wrong = "select municipio, sum(valor_pago) as t from emendas group by municipio"
+    agent, _ = agent_for(readonly, sql(wrong), sql(wrong), say("Segue."))
+    answer = agent.ask("Quanto foi pago por município?")
+    assert answer.status == "answered"
+    assert any("tem município identificado" in note for note in answer.assumptions)

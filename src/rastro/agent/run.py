@@ -17,6 +17,7 @@ from rastro.agent.followup import asks_for_chart, chart_text, without_chart_requ
 from rastro.agent.panorama import Panorama
 from rastro.agent.prompt import system_prompt
 from rastro.agent.question_check import (
+    misplaced_municipal_payment,
     unrequested_filters,
     unrequested_values,
     value_assumption,
@@ -84,6 +85,12 @@ CLARIFICATION_PUSHBACK = (
     "again only if the request has nothing to measure or list."
 )
 
+MUNICIPAL_PUSHBACK = (
+    "Query not run: emendas names the municipality of only a few rows. For amounts paid to "
+    "municipalities use the table valores_por_municipio, which has municipio, ano, autor, "
+    "tipo_emenda, funcao and valor_pago, and no localidade_tipo. Run the query again on it."
+)
+
 Status = Literal["answered", "no_results", "clarification", "refused", "failed"]
 StepKind = Literal[
     "understand",
@@ -92,6 +99,7 @@ StepKind = Literal[
     "query",
     "blocked",
     "unrequested_filter",
+    "wrong_table",
     "sql_error",
     "answer",
     "verify",
@@ -170,6 +178,7 @@ class _Turn:
     filter_blocks: int = 0
     flagged: set[str] = field(default_factory=set)
     values_flagged: bool = False
+    table_flagged: bool = False
     asked: str = ""
     sql_errors: int = 0
     pushed_back: bool = False
@@ -409,6 +418,14 @@ class Agent:
             turn.begin("unrequested_filter")
             turn.phase = "blocked"
             return _unrequested_message(unasked, values)
+        # A municipality filter that nobody asked for has to go, not move to another table.
+        uncalled = any("localidade_tipo" in condition for condition in turn.flagged)
+        if not (turn.table_flagged or uncalled) and misplaced_municipal_payment(query):
+            turn.table_flagged = True
+            turn.filter_blocks += 1
+            turn.begin("wrong_table")
+            turn.phase = "blocked"
+            return MUNICIPAL_PUSHBACK
         try:
             turn.result = run_query(self._conn, query)
         except GuardError as error:

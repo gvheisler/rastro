@@ -395,7 +395,7 @@ comment on column mart.pagamentos_favorecidos.uf_favorecido is 'UF do favorecido
 comment on column mart.pagamentos_favorecidos.municipio_favorecido is
     'Município do favorecido, em maiúsculas e com acento.';
 comment on column mart.pagamentos_favorecidos.valor_recebido is
-    'Valor recebido no lançamento, em reais; negativo em estornos.';
+    'Valor recebido no lançamento, em reais; negativo em estornos: some sem filtrar.';
 
 comment on table mart.valores_por_municipio is
     'Valor pago das emendas por município, de todos os tipos. Use para quanto um município '

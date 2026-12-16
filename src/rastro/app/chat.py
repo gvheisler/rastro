@@ -59,6 +59,7 @@ STEP_TEXT: dict[StepKind, tuple[str, str]] = {
         "filter_alt_off",
         "A consulta tem um filtro que a pergunta não pediu, ajustando",
     ),
+    "wrong_table": ("table_view", "Trocando para a tabela que tem os valores por município"),
     "sql_error": ("build", "A consulta deu erro, corrigindo"),
     "answer": ("article", "Lendo o resultado e escrevendo a resposta"),
     "verify": ("fact_check", "Conferindo os números do texto"),

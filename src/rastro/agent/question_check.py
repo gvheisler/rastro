@@ -33,6 +33,7 @@ MENTIONS = {
     "localidade_tipo": re.compile(r"municip|cidade|prefeitura|estad|multipl|localidade"),
     "tipo_emenda": re.compile(r"individua|bancada|comiss|relator|especia|pix|finalidade|tipo"),
     "impedido": re.compile(r"impedi|bloquead"),
+    "metodo": re.compile(r"metodo|public|recebedor"),
 }
 
 
@@ -60,6 +61,23 @@ def unrequested_values(query: str, asked: str) -> list[str]:
     """Value columns the query uses together, when the question never named a value."""
     used = _unnamed_values(query, asked)
     return used if len(used) > 1 else []
+
+
+def misplaced_municipal_payment(query: str) -> bool:
+    """Whether the query adds up what municipalities were paid from `emendas`, where few rows
+    name one, instead of `valores_por_municipio`."""
+    root = _parse(query)
+    if root is None:
+        return False
+    tables = {table.name.lower() for table in root.find_all(exp.Table)}
+    columns = _column_names(root)
+    if "emendas" not in tables or "valores_por_municipio" in tables or "valor_pago" not in columns:
+        return False
+    return bool(columns & MUNICIPALITY_COLUMNS) or any(
+        _filtered_column(node) == "localidade_tipo"
+        and any(literal.name == "municipio" for literal in node.find_all(exp.Literal))
+        for node in _conditions(root)
+    )
 
 
 def value_assumption(query: str, asked: str) -> str | None:
