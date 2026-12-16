@@ -28,6 +28,8 @@ COPY --from=builder /app ./
 COPY sql ./sql
 COPY models.toml ./
 COPY .streamlit ./.streamlit
+# The app reads its colours and logos from the brand folder.
+COPY docs/brand ./docs/brand
 # Only for an ingest on the server (docs/deploy.md).
 COPY scripts/download_federal.py ./scripts/
 RUN install -d -o rastro -g rastro data data/raw logs

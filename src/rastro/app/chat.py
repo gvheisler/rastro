@@ -7,10 +7,12 @@ from typing import Any
 import pandas as pd
 import psycopg
 import streamlit as st
+from pandas.io.formats.style import Styler
+from streamlit.delta_generator import DeltaGenerator
 
 from rastro.agent.record import AskContext
-from rastro.agent.run import Answer, Step, StepKind
-from rastro.app import services
+from rastro.agent.run import FAILED_TEXT, Answer, Step, StepKind
+from rastro.app import brand, services
 from rastro.app.access import User, admission, is_free, render_account
 from rastro.llm import LLMError, ModelSpec
 from rastro.redact import redact
@@ -19,13 +21,27 @@ log = logging.getLogger(__name__)
 
 EXAMPLES = [
     "Quanto foi pago em emendas para Santa Catarina em cada ano?",
-    "Quais municípios tiveram mais valor pago em emendas em 2023?",
-    "Quais autores destinaram mais valor empenhado em 2024?",
-    "Quanto foi empenhado em transferências especiais em cada ano?",
+    "Quais municípios tiveram mais valor pago em emendas em 2024?",
     "Quanto Joinville recebeu em transferências especiais em 2025?",
-    "Quanto foi gasto em emendas desde 2020?",
+    "Qual a diferença entre o valor empenhado e o pago em 2023?",
 ]
-UNAVAILABLE = "Não consegui responder agora. Tente de novo ou escolha outro modelo."
+UNAVAILABLE = "Não consegui responder agora.\n\nTente de novo ou escolha outro modelo."
+DB_TIMEOUT_TEXT = (
+    "Não consegui consultar os dados agora.\n\n"
+    "O banco de dados não respondeu a tempo, então nenhum número foi calculado. Tente de novo em "
+    "alguns instantes. Se o erro voltar, a pergunta pode estar pedindo dados demais de uma vez: "
+    "experimente limitar a um ano ou a um município."
+)
+DB_DOWN_TEXT = (
+    "Não consegui me conectar ao banco de dados.\n\n"
+    "Nada foi consultado. Tente de novo em alguns minutos."
+)
+TABLE_LABEL = {
+    "convenios": "convênios",
+    "pagamentos_favorecidos": "pagamentos a favorecidos",
+    "transferencias_especiais": "transferências especiais",
+    "transferencias_especiais_empenhos": "empenhos de transferências especiais",
+}
 
 STEP_TEXT: dict[StepKind, tuple[str, str]] = {
     "understand": ("psychology", "Entendendo a pergunta e os dados"),
@@ -42,8 +58,8 @@ STEP_TEXT: dict[StepKind, tuple[str, str]] = {
     "verify": ("fact_check", "Conferindo os números do texto"),
 }
 FINAL_LABEL = {
-    "answered": "Concluído em {seconds}",
-    "no_results": "Concluído em {seconds}",
+    "answered": "Concluído em {seconds} · {steps}",
+    "no_results": "Concluído em {seconds} · {steps}",
     "clarification": "Falta um detalhe na pergunta",
     "refused": "Pedido recusado",
     "failed": "Não foi possível concluir",
@@ -65,17 +81,21 @@ def render(user: User) -> None:
     spec = render_sidebar(user, has_conversation=bool(answers or question))
     render_masthead(compact=bool(answers or question))
     if spec is None:
-        st.error("Nenhum modelo está disponível neste servidor.")
+        brand.notice("error", "Nenhum modelo está disponível neste servidor.")
         return
     if not answers and not question:
         render_examples()
     for number, answer in enumerate(answers):
         with st.chat_message("user"):
             st.markdown(answer.question)
-        with st.chat_message("assistant"):
+        with assistant_message():
             render_answer(answer, number, user)
     if question:
         ask(question, user, spec)
+
+
+def assistant_message() -> DeltaGenerator:
+    return st.chat_message("assistant", avatar=brand.logo("png/avatar-{}-128.png"))
 
 
 def choose(question: str) -> None:
@@ -89,11 +109,15 @@ def reset() -> None:
 def render_masthead(*, compact: bool) -> None:
     with st.container(key="masthead-compact" if compact else "masthead"):
         st.title("Rastro", anchor=False)
-        if not compact:
-            st.caption(
-                "Pergunte em português para onde foi o dinheiro das emendas parlamentares "
-                "destinadas a Santa Catarina."
-            )
+        if compact:
+            st.caption("Pergunte para onde foi o dinheiro das emendas.")
+            return
+        st.subheader("Siga o rastro das emendas", anchor=False)
+        st.caption(
+            "Pergunte em português para onde foi o dinheiro das emendas parlamentares federais "
+            "destinadas a Santa Catarina. Eu consulto os dados públicos e respondo com a tabela, a "
+            "fonte e a consulta que usei, para você conferir cada número."
+        )
 
 
 def render_examples() -> None:
@@ -113,7 +137,7 @@ def render_examples() -> None:
 def render_sidebar(user: User, *, has_conversation: bool) -> ModelSpec | None:
     with st.sidebar:
         if has_conversation:
-            st.button("Nova conversa", icon=":material/add:", on_click=reset, width="stretch")
+            st.button("Nova conversa", icon=":material/add:", on_click=reset, type="tertiary")
         spec = pick_model(user)
         st.markdown("### Como funciona")
         st.markdown(
@@ -122,15 +146,35 @@ def render_sidebar(user: User, *, has_conversation: bool) -> ModelSpec | None:
             "do Transferegov. A resposta mostra a tabela com o resultado, a fonte e o SQL "
             "executado."
         )
-        st.markdown("### Aviso")
-        st.markdown(
-            "Projeto independente, sem vínculo com o TCE/SC, a ALESC, a CGU ou qualquer outro "
-            "órgão público. Os números vêm do Portal da Transparência e do Transferegov e não "
-            "implicam juízo sobre pessoas, empresas ou parlamentares."
-        )
+        st.markdown("### De onde vêm os dados")
+        st.markdown(data_notice())
         if user.session_id:
             render_account(user)
     return spec
+
+
+def data_notice() -> str:
+    """Where the numbers come from. Without the database the dates are left out."""
+    loaded = years = ""
+    try:
+        data = services.coverage()
+    except psycopg.Error:
+        log.warning("could not read the coverage", exc_info=True)
+    else:
+        loaded = (
+            f", carregados em {data.carregado_em:%d/%m/%Y}, de {data.ano_inicio} a {data.ano_fim}"
+        )
+        if data.ano_fim >= data.carregado_em.year:
+            years = (
+                f" {data.ano_fim} ainda está em andamento, então os valores desse ano podem mudar."
+            )
+    return (
+        f"Dados públicos do Portal da Transparência (CGU) e do Transferegov{loaded}.{years} Os "
+        "números mostram o que foi registrado e não indicam irregularidade de ninguém. Antes de "
+        "publicar um valor, confira na fonte oficial.\n\n"
+        "O Rastro é um projeto independente, sem vínculo com o TCE/SC, a ALESC, a CGU ou outro "
+        "órgão público."
+    )
 
 
 def pick_model(user: User) -> ModelSpec | None:
@@ -188,7 +232,11 @@ def step_label(step: Step) -> str:
 
 
 def final_label(answer: Answer) -> str:
-    return FINAL_LABEL[answer.status].format(seconds=seconds_text(answer.latency_s))
+    count = len(answer.trace)
+    return FINAL_LABEL[answer.status].format(
+        seconds=seconds_text(answer.latency_s),
+        steps=f"{count} {'etapa' if count == 1 else 'etapas'}",
+    )
 
 
 def seconds_text(seconds: float) -> str:
@@ -200,7 +248,7 @@ def trace_markdown(steps: list[Step], *, running: bool) -> str:
     for index, step in enumerate(steps):
         icon, label = STEP_TEXT[step.kind]
         current = running and index == len(steps) - 1
-        color = "green" if current else "gray"
+        color = "primary" if current else "gray"
         text = f"**{label}**" if current else label
         if step.kind == "lookup" and step.detail:
             text += f": *{step.detail}*"
@@ -217,9 +265,9 @@ def trace_markdown(steps: list[Step], *, running: bool) -> str:
 def ask(question: str, user: User, spec: ModelSpec) -> None:
     with st.chat_message("user"):
         st.markdown(question)
-    with st.chat_message("assistant"), admission(user, spec, question) as blocked:
+    with assistant_message(), admission(user, spec, question) as blocked:
         if blocked:
-            st.warning(blocked)
+            brand.notice("warning", blocked)
             return
         live = LiveTrace()
         turns = services.settings().agent_context_turns
@@ -246,16 +294,36 @@ def ask(question: str, user: User, spec: ModelSpec) -> None:
             log.warning("could not answer", exc_info=True)
             # A dropped connection does not come back: the next question opens another.
             st.session_state.pop("agent", None)
-            st.error(error_text(UNAVAILABLE, str(error), user))
+            render_error(failure_text(error), str(error), user)
             return
         live.finish(answer)
         render_body(answer, len(st.session_state.answers), user)
     st.session_state.answers.append(answer)
 
 
-def error_text(text: str, detail: str | None, user: User) -> str:
+def failure_text(error: Exception) -> str:
+    match error:
+        case psycopg.errors.QueryCanceled():
+            return DB_TIMEOUT_TEXT
+        case psycopg.OperationalError():
+            return DB_DOWN_TEXT
+        case psycopg.Error():
+            return FAILED_TEXT
+    return UNAVAILABLE
+
+
+def render_error(text: str, detail: str | None, user: User) -> None:
     """Technical details only for the admin, and never with anything that looks like a key."""
-    return f"{text} ({redact(detail)})" if user.is_admin and detail else text
+    brand.notice("error", with_title(text))
+    if user.is_admin and detail:
+        with st.expander("Detalhes técnicos"):
+            st.code(redact(detail), language=None)
+
+
+def with_title(text: str) -> str:
+    """The first paragraph of the agent's fixed messages is a title."""
+    title, _, body = text.partition("\n\n")
+    return f"**{title}**\n\n{body}"
 
 
 def render_answer(answer: Answer, number: int, user: User) -> None:
@@ -285,26 +353,29 @@ def save_feedback(record_id: int, key: str) -> None:
 
 
 def render_body(answer: Answer, number: int, user: User) -> None:
-    if answer.error:
-        text = answer.text if user.is_admin else UNAVAILABLE
-        st.error(error_text(text, answer.error, user))
+    if answer.status == "failed":
+        text = UNAVAILABLE if answer.error and not user.is_admin else answer.text
+        render_error(text, answer.error, user)
         return
-    st.markdown(answer.text)
+    st.markdown(with_title(answer.text) if answer.status == "no_results" else answer.text)
     if answer.unverified_numbers:
-        st.warning(
-            "Estes valores do texto não aparecem no resultado da consulta, confira na tabela: "
+        brand.notice(
+            "warning",
+            "**Estes valores do texto não aparecem no resultado da consulta.** Confira na tabela: "
             + ", ".join(answer.unverified_numbers)
+            + ".",
         )
     if answer.unrequested_filters:
-        st.warning(
-            "A consulta aplicou filtros que a pergunta não pediu, então os valores podem estar "
-            "incompletos: "
+        brand.notice(
+            "warning",
+            "**Filtro que você não pediu.** A consulta considerou só "
             + ", ".join(f"`{condition}`" for condition in answer.unrequested_filters)
+            + ", então o total pode estar incompleto.",
         )
     if answer.assumptions:
-        st.info(
+        brand.notice(
+            "info",
             "**Como interpretei a pergunta**\n\n" + "\n".join(f"- {a}" for a in answer.assumptions),
-            icon=":material/lightbulb:",
         )
     if not answer.sql:
         render_feedback(answer)
@@ -320,25 +391,38 @@ def render_body(answer: Answer, number: int, user: User) -> None:
     render_feedback(answer)
 
 
-def table(answer: Answer) -> tuple[pd.DataFrame, dict[str, Any]]:
+def table(answer: Answer) -> tuple[Styler, dict[str, Any]]:
     frame = pd.DataFrame(answer.rows, columns=list(answer.columns))
-    config = {}
+    config, decimals = {}, {}
     for name in frame.columns:
         values = frame[name].dropna()
         if values.empty:
             continue
         if isinstance(values.iloc[0], Decimal):
+            decimals[name] = decimal_places(values)
             frame[name] = frame[name].astype(float)
-            config[name] = st.column_config.NumberColumn(format="localized")
+            config[name] = st.column_config.NumberColumn(alignment="right")
         elif isinstance(values.iloc[0], int):
-            config[name] = st.column_config.NumberColumn(format="%d")
-    return frame, config
+            config[name] = st.column_config.NumberColumn(format="%d", alignment="right")
+    styler = frame.style
+    for name, places in decimals.items():
+        styler = styler.format(
+            precision=places, decimal=",", thousands=".", na_rep="", subset=[name]
+        )
+    return styler, config
+
+
+def decimal_places(values: pd.Series) -> int:
+    """Cents for money; none for sums of whole numbers; more for shares, which are below 1."""
+    if all(value.as_tuple().exponent >= 0 for value in values):
+        return 0
+    return 2 if any(abs(value) >= 1 for value in values) else 4
 
 
 def caption_lines(answer: Answer) -> list[str]:
     lines = [
-        f"Fonte: {source.fonte}, {source.arquivo} ({source.ano_inicio} a {source.ano_fim}), "
-        f"carregado em {source.carregado_em:%d/%m/%Y}"
+        f"Fonte: {source.fonte}, {TABLE_LABEL.get(source.tabela, source.tabela)} de "
+        f"{source.ano_inicio} a {source.ano_fim}, carregado em {source.carregado_em:%d/%m/%Y}."
         for source in answer.sources
     ]
     if answer.truncated:

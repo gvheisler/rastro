@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Rastro — componentes</title>
+<link rel="stylesheet" href="../tokens/tokens.css">
+<link rel="stylesheet" href="bundle.css">
+<style>
+ body { background: var(--papel-100); padding: var(--space-6); }
+ h1 { font-family: var(--font-serif); font-weight: 600; margin: 0 0 var(--space-2); }
+ h2 { font-size: 16px; font-weight: 600; margin: var(--space-6) 0 var(--space-2); }
+ h2 code { font-family: var(--font-mono); font-size: 13px; font-weight: 400; color: var(--text-muted); }
+ .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+ .pane { background: var(--bg-canvas); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-lg); overflow: hidden; }
+</style></head>
+<body>
+<h1>Rastro: componentes do chat</h1>
+<p class="rs-note" style="color:var(--text-secondary)">Referência visual. Tema claro à esquerda, escuro à direita. Números ilustrativos.</p>
+<section><h2>Balão do usuário <code>BalaoUsuario.md</code></h2><div class="pair"><div data-theme="light" class="pane">
+<div class="rs-stage">
+<div class="rs-user"><p>Quais municípios tiveram mais valor pago em emendas em 2024?</p></div>
+<div class="rs-user"><p>E em 2023?</p></div>
+</div>
+</div><div data-theme="dark" class="pane">
+<div class="rs-stage">
+<div class="rs-user"><p>Quais municípios tiveram mais valor pago em emendas em 2024?</p></div>
+<div class="rs-user"><p>E em 2023?</p></div>
+</div>
+</div></div></section><section><h2>Balão do agente <code>BalaoAgente.md</code></h2><div class="pair"><div data-theme="light" class="pane">
+<div class="rs-stage">
+<div class="rs-agent">
+<svg class="rs-avatar" viewBox="0 0 64 64" role="img" aria-label="Rastro"><rect x="0.5" y="0.5" width="63" height="63" rx="15" style="fill:var(--logo-tile);stroke:var(--logo-tile-edge)"/><g transform="translate(32 32) scale(0.74) translate(-32 -32)"><circle cx="10" cy="54" r="4.6" style="fill:var(--logo-trail)"/><circle cx="22" cy="44" r="5.2" style="fill:var(--logo-trail)"/><circle cx="33" cy="33" r="5.8" style="fill:var(--logo-trail)"/><circle cx="49" cy="17" r="10.5" fill="none" stroke-width="5.2" style="stroke:var(--logo-trail-destino)"/><circle cx="49" cy="17" r="4.2" style="fill:var(--logo-trail-destino)"/></g></svg>
+<div class="rs-agent-body">
+<div class="rs-steps"><span class="rs-trail" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Concluído em 4,2 s · 4 etapas</div>
+<p>Em 2024, os três municípios com mais valor pago em emendas foram <span class="rs-accent">Joinville (R$ 12,4 milhões)</span>, Blumenau (R$ 9,8 milhões) e Chapecó (R$ 7,1 milhões). Esses valores são só da parte com município informado, então não somam o total do estado.</p>
+<div class="rs-interp"><strong>Como interpretei a pergunta</strong><ul><li>Você não disse qual valor queria; usei o valor pago.</li><li>Considerei o ano da emenda no orçamento, não a data do pagamento.</li></ul></div>
+<div class="rs-meta"><p class="rs-caption">Fonte: Portal da Transparência (CGU), emendas 2014 a 2026, carregado em 06/11/2026</p><p class="rs-caption">Tabelas consultadas: emendas. Valores ilustrativos nesta prévia.</p></div>
+<div class="rs-row"><button class="rs-btn rs-btn-ghost">Ver consulta SQL</button><button class="rs-btn rs-btn-ghost">Copiar tabela</button></div>
+</div></div>
+</div>
+</div><div data-theme="dark" class="pane">
+<div class="rs-stage">
+<div class="rs-agent">
+<svg class="rs-avatar" viewBox="0 0 64 64" role="img" aria-label="Rastro"><rect x="0.5" y="0.5" width="63" height="63" rx="15" style="fill:var(--logo-tile);stroke:var(--logo-tile-edge)"/><g transform="translate(32 32) scale(0.74) translate(-32 -32)"><circle cx="10" cy="54" r="4.6" style="fill:var(--logo-trail)"/><circle cx="22" cy="44" r="5.2" style="fill:var(--logo-trail)"/><circle cx="33" cy="33" r="5.8" style="fill:var(--logo-trail)"/><circle cx="49" cy="17" r="10.5" fill="none" stroke-width="5.2" style="stroke:var(--logo-trail-destino)"/><circle cx="49" cy="17" r="4.2" style="fill:var(--logo-trail-destino)"/></g></svg>
+<div class="rs-agent-body">
+<div class="rs-steps"><span class="rs-trail" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Concluído em 4,2 s · 4 etapas</div>
+<p>Em 2024, os três municípios com mais valor pago em emendas foram <span class="rs-accent">Joinville (R$ 12,4 milhões)</span>, Blumenau (R$ 9,8 milhões) e Chapecó (R$ 7,1 milhões). Esses valores são só da parte com município informado, então não somam o total do estado.</p>
+<div class="rs-interp"><strong>Como interpretei a pergunta</strong><ul><li>Você não disse qual valor queria; usei o valor pago.</li><li>Considerei o ano da emenda no orçamento, não a data do pagamento.</li></ul></div>
+<div class="rs-meta"><p class="rs-caption">Fonte: Portal da Transparência (CGU), emendas 2014 a 2026, carregado em 06/11/2026</p><p class="rs-caption">Tabelas consultadas: emendas. Valores ilustrativos nesta prévia.</p></div>
+<div class="rs-row"><button class="rs-btn rs-btn-ghost">Ver consulta SQL</button><button class="rs-btn rs-btn-ghost">Copiar tabela</button></div>
+</div></div>
+</div>
+</div></div></section><section><h2>Card de emenda <code>CardEmenda.md</code></h2><div class="pair"><div data-theme="light" class="pane">
+<div class="rs-stage">
+<article class="rs-card" aria-label="Emenda 202439120007">
+<div class="rs-card-head"><div><span class="rs-mono" style="color:var(--text-muted)">202439120007</span><h3>Atenção especializada em saúde</h3></div><span class="rs-tag">Individual</span></div>
+<dl class="rs-dl"><dt>Autor</dt><dd>Dep. Fulano de Tal</dd><dt>Destino</dt><dd>Joinville - SC</dd><dt>Ano</dt><dd class="rs-num">2024</dd></dl>
+<div><p class="rs-caption" style="margin-bottom:2px">Valor pago</p><div class="rs-hero">R$ 1.450.000,00</div></div>
+<div class="rs-bar" role="img" aria-label="Pago: 72% do empenhado"><span style="width:72%"></span></div>
+<div class="rs-values"><div><span>Empenhado</span><b>2.000.000,00</b></div><div><span>Liquidado</span><b>1.600.000,00</b></div><div><span>Pago</span><b>1.450.000,00</b></div></div>
+<p class="rs-note">Dados ilustrativos. Fonte: Portal da Transparência (CGU).</p>
+</article></div>
+</div><div data-theme="dark" class="pane">
+<div class="rs-stage">
+<article class="rs-card" aria-label="Emenda 202439120007">
+<div class="rs-card-head"><div><span class="rs-mono" style="color:var(--text-muted)">202439120007</span><h3>Atenção especializada em saúde</h3></div><span class="rs-tag">Individual</span></div>
+<dl class="rs-dl"><dt>Autor</dt><dd>Dep. Fulano de Tal</dd><dt>Destino</dt><dd>Joinville - SC</dd><dt>Ano</dt><dd class="rs-num">2024</dd></dl>
+<div><p class="rs-caption" style="margin-bottom:2px">Valor pago</p><div class="rs-hero">R$ 1.450.000,00</div></div>
+<div class="rs-bar" role="img" aria-label="Pago: 72% do empenhado"><span style="width:72%"></span></div>
+<div class="rs-values"><div><span>Empenhado</span><b>2.000.000,00</b></div><div><span>Liquidado</span><b>1.600.000,00</b></div><div><span>Pago</span><b>1.450.000,00</b></div></div>
+<p class="rs-note">Dados ilustrativos. Fonte: Portal da Transparência (CGU).</p>
+</article></div>
+</div></div></section><section><h2>Tabela <code>Tabela.md</code></h2><div class="pair"><div data-theme="light" class="pane">
+<div class="rs-stage"><div class="rs-table-wrap"><table class="rs-table">
+<caption>Valor pago em emendas por município, 2024 (ilustrativo)</caption>
+<thead><tr><th scope="col">Município</th><th scope="col" class="n">Emendas</th><th scope="col" class="n">Valor pago (R$)</th></tr></thead>
+<tbody>
+<tr><td>Joinville</td><td class="n">38</td><td class="n">12.418.903,55</td></tr>
+<tr><td>Blumenau</td><td class="n">29</td><td class="n">9.802.114,10</td></tr>
+<tr><td>Chapecó</td><td class="n">24</td><td class="n">7.115.450,00</td></tr>
+<tr><td>Criciúma</td><td class="n">19</td><td class="n">5.230.871,92</td></tr>
+<tr><td>Lages</td><td class="n">17</td><td class="n">4.906.002,40</td></tr>
+</tbody>
+<tfoot><tr><td>Total (5 municípios)</td><td class="n">127</td><td class="n">39.473.341,97</td></tr></tfoot>
+</table></div><p class="rs-caption">Fonte: Portal da Transparência (CGU), carregado em 06/11/2026. Resultado limitado às primeiras 200 linhas.</p></div>
+</div><div data-theme="dark" class="pane">
+<div class="rs-stage"><div class="rs-table-wrap"><table class="rs-table">
+<caption>Valor pago em emendas por município, 2024 (ilustrativo)</caption>
+<thead><tr><th scope="col">Município</th><th scope="col" class="n">Emendas</th><th scope="col" class="n">Valor pago (R$)</th></tr></thead>
+<tbody>
+<tr><td>Joinville</td><td class="n">38</td><td class="n">12.418.903,55</td></tr>
+<tr><td>Blumenau</td><td class="n">29</td><td class="n">9.802.114,10</td></tr>
+<tr><td>Chapecó</td><td class="n">24</td><td class="n">7.115.450,00</td></tr>
+<tr><td>Criciúma</td><td class="n">19</td><td class="n">5.230.871,92</td></tr>
+<tr><td>Lages</td><td class="n">17</td><td class="n">4.906.002,40</td></tr>
+</tbody>
+<tfoot><tr><td>Total (5 municípios)</td><td class="n">127</td><td class="n">39.473.341,97</td></tr></tfoot>
+</table></div><p class="rs-caption">Fonte: Portal da Transparência (CGU), carregado em 06/11/2026. Resultado limitado às primeiras 200 linhas.</p></div>
+</div></div></section><section><h2>Gráfico <code>Grafico.md</code></h2><div class="pair"><div data-theme="light" class="pane">
+<div class="rs-stage"><figure class="rs-chart" style="margin:0">
+<figcaption class="rs-caption" style="color:var(--text-secondary);margin-bottom:var(--space-2)">Participação no valor pago por tipo de emenda (%, ilustrativo)</figcaption>
+<div class="rs-legend"><span><i class="rs-c1"></i>Individual</span><span><i class="rs-c2"></i>Transferência especial</span><span><i class="rs-c3"></i>Bancada</span><span><i class="rs-c4"></i>Comissão</span><span><i class="rs-c5"></i>Relator</span></div>
+<svg viewBox="0 0 616 140" width="100%" role="img" aria-label="Participação de cada tipo de emenda no valor pago, 2022 a 2024 (ilustrativo)"><text class="rs-axis-label" x="0" y="27">2022</text><rect class="rs-c1" x="56.0" y="8" width="187.7" height="28" rx="0"><title>2022 · Individual: 34% do valor pago</title></rect><rect class="rs-c2" x="245.7" y="8" width="121.4" height="28" rx="0"><title>2022 · Transferência especial: 22% do valor pago</title></rect><rect class="rs-c3" x="369.1" y="8" width="99.4" height="28" rx="0"><title>2022 · Bancada: 18% do valor pago</title></rect><rect class="rs-c4" x="470.5" y="8" width="44.2" height="28" rx="0"><title>2022 · Comissão: 8% do valor pago</title></rect><rect class="rs-c5" x="516.6" y="8" width="99.4" height="28" rx="4"><title>2022 · Relator: 18% do valor pago</title></rect><text class="rs-axis-label" x="0" y="71">2023</text><rect class="rs-c1" x="56.0" y="52" width="198.7" height="28" rx="0"><title>2023 · Individual: 36% do valor pago</title></rect><rect class="rs-c2" x="256.7" y="52" width="154.6" height="28" rx="0"><title>2023 · Transferência especial: 28% do valor pago</title></rect><rect class="rs-c3" x="413.3" y="52" width="110.4" height="28" rx="0"><title>2023 · Bancada: 20% do valor pago</title></rect><rect class="rs-c4" x="525.7" y="52" width="66.2" height="28" rx="0"><title>2023 · Comissão: 12% do valor pago</title></rect><rect class="rs-c5" x="593.9" y="52" width="22.1" height="28" rx="4"><title>2023 · Relator: 4% do valor pago</title></rect><text class="rs-axis-label" x="0" y="115">2024</text><rect class="rs-c1" x="56.0" y="96" width="182.8" height="28" rx="0"><title>2024 · Individual: 33% do valor pago</title></rect><rect class="rs-c2" x="240.8" y="96" width="193.9" height="28" rx="0"><title>2024 · Transferência especial: 35% do valor pago</title></rect><rect class="rs-c3" x="436.7" y="96" width="116.3" height="28" rx="0"><title>2024 · Bancada: 21% do valor pago</title></rect><rect class="rs-c4" x="555.1" y="96" width="60.9" height="28" rx="4"><title>2024 · Comissão: 11% do valor pago</title></rect><line class="rs-base" x1="56" x2="56" y1="0" y2="128"/></svg>
+</figure><p class="rs-caption">A tabela com os números exatos acompanha sempre o gráfico.</p></div>
+</div><div data-theme="dark" class="pane">
+<div class="rs-stage"><figure class="rs-chart" style="margin:0">
+<figcaption class="rs-caption" style="color:var(--text-secondary);margin-bottom:var(--space-2)">Participação no valor pago por tipo de emenda (%, ilustrativo)</figcaption>
+<div class="rs-legend"><span><i class="rs-c1"></i>Individual</span><span><i class="rs-c2"></i>Transferência especial</span><span><i class="rs-c3"></i>Bancada</span><span><i class="rs-c4"></i>Comissão</span><span><i class="rs-c5"></i>Relator</span></div>
+<svg viewBox="0 0 616 140" width="100%" role="img" aria-label="Participação de cada tipo de emenda no valor pago, 2022 a 2024 (ilustrativo)"><text class="rs-axis-label" x="0" y="27">2022</text><rect class="rs-c1" x="56.0" y="8" width="187.7" height="28" rx="0"><title>2022 · Individual: 34% do valor pago</title></rect><rect class="rs-c2" x="245.7" y="8" width="121.4" height="28" rx="0"><title>2022 · Transferência especial: 22% do valor pago</title></rect><rect class="rs-c3" x="369.1" y="8" width="99.4" height="28" rx="0"><title>2022 · Bancada: 18% do valor pago</title></rect><rect class="rs-c4" x="470.5" y="8" width="44.2" height="28" rx="0"><title>2022 · Comissão: 8% do valor pago</title></rect><rect class="rs-c5" x="516.6" y="8" width="99.4" height="28" rx="4"><title>2022 · Relator: 18% do valor pago</title></rect><text class="rs-axis-label" x="0" y="71">2023</text><rect class="rs-c1" x="56.0" y="52" width="198.7" height="28" rx="0"><title>2023 · Individual: 36% do valor pago</title></rect><rect class="rs-c2" x="256.7" y="52" width="154.6" height="28" rx="0"><title>2023 · Transferência especial: 28% do valor pago</title></rect><rect class="rs-c3" x="413.3" y="52" width="110.4" height="28" rx="0"><title>2023 · Bancada: 20% do valor pago</title></rect><rect class="rs-c4" x="525.7" y="52" width="66.2" height="28" rx="0"><title>2023 · Comissão: 12% do valor pago</title></rect><rect class="rs-c5" x="593.9" y="52" width="22.1" height="28" rx="4"><title>2023 · Relator: 4% do valor pago</title></rect><text class="rs-axis-label" x="0" y="115">2024</text><rect class="rs-c1" x="56.0" y="96" width="182.8" height="28" rx="0"><title>2024 · Individual: 33% do valor pago</title></rect><rect class="rs-c2" x="240.8" y="96" width="193.9" height="28" rx="0"><title>2024 · Transferência especial: 35% do valor pago</title></rect><rect class="rs-c3" x="436.7" y="96" width="116.3" height="28" rx="0"><title>2024 · Bancada: 21% do valor pago</title></rect><rect class="rs-c4" x="555.1" y="96" width="60.9" height="28" rx="4"><title>2024 · Comissão: 11% do valor pago</title></rect><line class="rs-base" x1="56" x2="56" y1="0" y2="128"/></svg>
+</figure><p class="rs-caption">A tabela com os números exatos acompanha sempre o gráfico.</p></div>
+</div></div></section><section><h2>Botão <code>Botao.md</code></h2><div class="pair"><div data-theme="light" class="pane">
+<div class="rs-stage">
+<div class="rs-row"><button class="rs-btn rs-btn-primary">Perguntar <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button><button class="rs-btn rs-btn-secondary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg> Ver consulta SQL</button><button class="rs-btn rs-btn-ghost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Nova conversa</button></div>
+<div class="rs-row"><button class="rs-btn rs-btn-primary is-focus">Perguntar <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button><button class="rs-btn rs-btn-secondary is-focus">Copiar tabela</button><span class="rs-note">Foco do teclado: anel de 2px em border-focus.</span></div>
+</div>
+</div><div data-theme="dark" class="pane">
+<div class="rs-stage">
+<div class="rs-row"><button class="rs-btn rs-btn-primary">Perguntar <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button><button class="rs-btn rs-btn-secondary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg> Ver consulta SQL</button><button class="rs-btn rs-btn-ghost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Nova conversa</button></div>
+<div class="rs-row"><button class="rs-btn rs-btn-primary is-focus">Perguntar <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button><button class="rs-btn rs-btn-secondary is-focus">Copiar tabela</button><span class="rs-note">Foco do teclado: anel de 2px em border-focus.</span></div>
+</div>
+</div></div></section><section><h2>Chip de filtro <code>ChipFiltro.md</code></h2><div class="pair"><div data-theme="light" class="pane">
+<div class="rs-stage">
+<div class="rs-row" role="group" aria-label="Filtros"><button class="rs-chip" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg> 2024</button><button class="rs-chip" aria-pressed="false">2023</button><button class="rs-chip" aria-pressed="false">Saúde</button><button class="rs-chip" aria-pressed="true" aria-label="Remover filtro Joinville">Joinville <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><button class="rs-chip rs-chip-add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Adicionar filtro</button></div>
+<div class="rs-row"><button class="rs-chip is-focus" aria-pressed="false">Emenda individual</button><span class="rs-note">Selecionado: fundo, borda e peso mudam juntos, não só a cor.</span></div>
+</div>
+</div><div data-theme="dark" class="pane">
+<div class="rs-stage">
+<div class="rs-row" role="group" aria-label="Filtros"><button class="rs-chip" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg> 2024</button><button class="rs-chip" aria-pressed="false">2023</button><button class="rs-chip" aria-pressed="false">Saúde</button><button class="rs-chip" aria-pressed="true" aria-label="Remover filtro Joinville">Joinville <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><button class="rs-chip rs-chip-add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Adicionar filtro</button></div>
+<div class="rs-row"><button class="rs-chip is-focus" aria-pressed="false">Emenda individual</button><span class="rs-note">Selecionado: fundo, borda e peso mudam juntos, não só a cor.</span></div>
+</div>
+</div></div></section><section><h2>Aviso <code>Aviso.md</code></h2><div class="pair"><div data-theme="light" class="pane">
+<div class="rs-stage">
+<div class="rs-alert rs-alert-info" role="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><p><b>Como interpretei a pergunta.</b> Você não disse qual valor queria; usei o valor pago.</p></div>
+<div class="rs-alert rs-alert-success" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg><p><b>Números conferidos.</b> Todos os valores do texto aparecem no resultado da consulta.</p></div>
+<div class="rs-alert rs-alert-warning" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg><p><b>Filtro que você não pediu.</b> A consulta considerou só emendas individuais, então o total pode estar incompleto.</p></div>
+<div class="rs-alert rs-alert-error" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg><p><b>Não consegui consultar os dados agora.</b> O banco não respondeu a tempo. Tente de novo em alguns instantes.</p></div>
+</div>
+</div><div data-theme="dark" class="pane">
+<div class="rs-stage">
+<div class="rs-alert rs-alert-info" role="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><p><b>Como interpretei a pergunta.</b> Você não disse qual valor queria; usei o valor pago.</p></div>
+<div class="rs-alert rs-alert-success" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg><p><b>Números conferidos.</b> Todos os valores do texto aparecem no resultado da consulta.</p></div>
+<div class="rs-alert rs-alert-warning" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg><p><b>Filtro que você não pediu.</b> A consulta considerou só emendas individuais, então o total pode estar incompleto.</p></div>
+<div class="rs-alert rs-alert-error" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg><p><b>Não consegui consultar os dados agora.</b> O banco não respondeu a tempo. Tente de novo em alguns instantes.</p></div>
+</div>
+</div></div></section>
+</body></html>

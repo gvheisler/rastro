@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import streamlit as st
 
-from rastro.app import services
+from rastro.app import brand, services
 from rastro.llm import ModelSpec
 from rastro.llm.catalog import Role
 
@@ -101,15 +101,16 @@ def render_login() -> None:
     with st.container(key="access"):
         st.title("Rastro", anchor=False)
         if login is None:
-            st.error(
+            brand.notice(
+                "error",
                 "O acesso ainda não foi configurado neste servidor. Defina APP_DB_PASSWORD e a "
-                "senha de pelo menos uma conta (ver .env.example)."
+                "senha de pelo menos uma conta (ver .env.example).",
             )
             return
         st.caption("Perguntas em português sobre emendas parlamentares para Santa Catarina.")
         notice = st.session_state.pop("login_notice", None)
         if notice:
-            st.info(notice)
+            brand.notice("info", notice)
         with st.form("login"):
             username = st.text_input("Usuário", max_chars=64, autocomplete="username")
             password = st.text_input(
@@ -121,7 +122,7 @@ def render_login() -> None:
         ip, agent = visitor()
         result = login.login(username, password, ip, agent)
         if result.status != "ok" or result.account is None:
-            st.error(LOGIN_ERROR.get(result.status, LOGIN_ERROR["unavailable"]))
+            brand.notice("error", LOGIN_ERROR.get(result.status, LOGIN_ERROR["unavailable"]))
             return
     now = time.time()
     st.session_state.user = User(
@@ -148,7 +149,7 @@ def render_consent(user: User) -> None:
 def _answer_consent(user: User, consent: bool) -> None:
     if set_consent(user, consent):
         st.rerun()
-    st.error("Não consegui registrar sua escolha. Tente de novo em instantes.")
+    brand.notice("error", "Não consegui registrar sua escolha. Tente de novo em instantes.")
 
 
 def set_consent(user: User, consent: bool) -> bool:
@@ -176,7 +177,7 @@ def render_account(user: User) -> None:
         args=(user,),
     )
     if st.session_state.pop("consent_failed", False):
-        st.error("Não consegui registrar sua escolha.")
+        brand.notice("error", "Não consegui registrar sua escolha.")
     st.button(f"Sair ({user.username})", icon=":material/logout:", on_click=leave, width="stretch")
 
 

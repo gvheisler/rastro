@@ -53,9 +53,23 @@ from rastro.redact import redact
 
 log = logging.getLogger(__name__)
 
-NO_RESULTS_TEXT = "Não encontrei registros nos dados para essa consulta."
-FAILED_TEXT = "Não consegui obter esses números nos dados. Tente reformular a pergunta."
-LLM_DOWN_TEXT = "Não consegui falar com o modelo de linguagem."
+# Texts from docs/brand/voz.md. The first paragraph is the title.
+NO_RESULTS_TEXT = (
+    "Não encontrei registros para essa pergunta.\n\n"
+    "A consulta funcionou, mas não retornou nenhuma linha. Isso costuma acontecer quando o nome "
+    "está escrito de outro jeito nos dados ou quando o período fica fora da cobertura, que vai de "
+    "{ano_inicio} a {ano_fim}.\n\n"
+    "Tente o nome completo do município, outro ano ou uma pergunta mais ampla."
+)
+FAILED_TEXT = (
+    "Não consegui consultar os dados agora.\n\n"
+    "Nenhum número foi calculado. Tente de novo em alguns instantes. Se o erro voltar, a pergunta "
+    "pode estar pedindo dados demais de uma vez: experimente limitar a um ano ou a um município."
+)
+LLM_DOWN_TEXT = (
+    "Não consegui falar com o modelo de linguagem.\n\n"
+    "Nenhum número foi calculado. Tente de novo em alguns instantes ou escolha outro modelo."
+)
 EMPTY_TEXT = "Segue o resultado da consulta."
 NUDGE = (
     "Você ainda não consultou o banco. Use run_sql para obter os números; se os dados não "
@@ -385,7 +399,9 @@ class Agent:
             "assumptions": _assumptions(self._conn, result.sql, turn.asked),
         }
         if _is_empty(result):
-            return Answer(question, "no_results", NO_RESULTS_TEXT, **base)
+            answer = Answer(question, "no_results", "", **base)
+            answer.text = no_results_text(answer.period)
+            return answer
         turn.begin("verify")
         text = text.strip() or EMPTY_TEXT
         return Answer(
@@ -459,6 +475,12 @@ def _assumptions(conn: Connection, query: str, asked: str) -> tuple[str, ...]:
         municipal_coverage(conn, query),
     )
     return tuple(note for note in notes if note)
+
+
+def no_results_text(period: tuple[int, int] | None) -> str:
+    if period is None:
+        return NO_RESULTS_TEXT.replace(", que vai de {ano_inicio} a {ano_fim}", "")
+    return NO_RESULTS_TEXT.format(ano_inicio=period[0], ano_fim=period[1])
 
 
 def _is_empty(result: QueryResult) -> bool:

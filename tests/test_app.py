@@ -1,11 +1,12 @@
 from pathlib import Path
 
+import psycopg
 import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from rastro.agent.run import Agent
-from rastro.app import services
+from rastro.app import chat, services
 from rastro.llm import LLMError
 from support import ScriptedLLM, call, say, sql
 
@@ -48,6 +49,39 @@ def test_the_page_opens_with_the_scope_and_example_questions(monkeypatch, readon
     assert "independente" in sidebar
     assert len(at.main.button) >= 3
     assert len(at.sidebar.button) == 0
+
+
+def test_the_sidebar_says_where_the_data_comes_from(monkeypatch, readonly):
+    at = open_app(monkeypatch, readonly)
+    first, last, loaded = readonly.execute(
+        "select min(ano_inicio), max(ano_fim), max(carregado_em) from fontes"
+    ).fetchone()
+    notice = next(md.value for md in at.sidebar.markdown if "Dados públicos" in md.value)
+    assert f"carregados em {loaded:%d/%m/%Y}, de {first} a {last}." in notice
+
+
+def test_the_page_opens_when_the_coverage_cannot_be_read(monkeypatch, readonly):
+    def down():
+        raise psycopg.OperationalError("no route")
+
+    monkeypatch.setattr(services, "coverage", down)
+    at = open_app(monkeypatch, readonly)
+    assert not at.exception
+    sidebar = " ".join(md.value for md in at.sidebar.markdown)
+    assert "Dados públicos do Portal da Transparência (CGU) e do Transferegov." in sidebar
+
+
+def test_an_empty_result_names_the_years_covered(monkeypatch, readonly):
+    at = open_app(
+        monkeypatch, readonly, sql("select * from emendas where ano = 1999"), say("Nada.")
+    )
+    ask(at, "Emendas de 1999?")
+    text = assistant_text(at)
+    first, last = readonly.execute(
+        "select ano_inicio, ano_fim from fontes where tabela = 'emendas'"
+    ).fetchone()
+    assert "**Não encontrei registros para essa pergunta.**" in text
+    assert f"vai de {first} a {last}." in text
 
 
 def test_an_answer_shows_text_sql_table_and_source(monkeypatch, readonly):
@@ -104,7 +138,29 @@ def test_model_failures_are_shown_as_errors(monkeypatch, readonly):
     at = open_app(monkeypatch, readonly, LLMError("connection refused"))
     ask(at, "Quanto foi pago em 2024?")
     assert not at.exception
-    assert any("connection refused" in e.value for e in at.error)
+    assert "connection refused" not in at.error[0].value
+    details = next(e for e in at.expander if e.label == "Detalhes técnicos")
+    assert "connection refused" in details.code[0].value
+
+
+@pytest.mark.parametrize(
+    ("error", "text"),
+    [
+        (psycopg.OperationalError("no route"), "Nada foi consultado."),
+        (psycopg.errors.QueryCanceled("statement timeout"), "não respondeu a tempo"),
+    ],
+)
+def test_database_failures_say_what_happened(monkeypatch, readonly, error, text):
+    at = open_app(monkeypatch, readonly)
+
+    def fail(llm):
+        raise error
+
+    monkeypatch.setattr(services, "new_agent", fail)
+    ask(at, "Quanto foi pago em 2024?")
+    assert not at.exception
+    assert text in at.error[0].value
+    assert str(error) not in at.error[0].value
 
 
 def test_an_example_button_asks_its_question(monkeypatch, readonly):
@@ -234,3 +290,17 @@ def test_a_clear_question_shows_no_interpretation_note(monkeypatch, readonly):
     at = open_app(monkeypatch, readonly, sql("select count(*) as n from emendas"), say("ok"))
     ask(at, "Quantas emendas?")
     assert len(at.info) == 0
+
+
+def test_values_keep_their_cents_and_use_the_brazilian_format(monkeypatch, readonly):
+    at = open_app(
+        monkeypatch,
+        readonly,
+        sql("select 1450000.00 as valor, 38::numeric as n, 0.1234 as parte from fontes limit 1"),
+        say("ok"),
+    )
+    ask(at, "Quanto?")
+    answer = at.session_state.answers[0]
+    shown = chat.table(answer)[0].to_html()
+    assert all(f">{text}</td>" in shown for text in ("1.450.000,00", "38", "0,1234"))
+    assert at.dataframe[0].value["valor"].tolist() == [1450000.0]

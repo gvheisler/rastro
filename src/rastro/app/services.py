@@ -4,6 +4,9 @@ Nothing here goes to the browser. API keys are read by the catalog when it build
 and never reach st.session_state.
 """
 
+from dataclasses import dataclass
+from datetime import datetime
+
 import streamlit as st
 
 from rastro.agent.record import build_recorder
@@ -47,6 +50,23 @@ def authenticator() -> Authenticator | None:
         return None
     login = Authenticator(settings(), sessions)
     return login if login.enabled else None
+
+
+@dataclass(frozen=True)
+class Coverage:
+    ano_inicio: int
+    ano_fim: int
+    carregado_em: datetime
+
+
+@st.cache_resource(ttl=3600)
+def coverage() -> Coverage:
+    """The years and the load date of the whole mart."""
+    with connect_readonly() as conn:
+        row = conn.execute(
+            "select min(ano_inicio), max(ano_fim), max(carregado_em) from mart.fontes"
+        ).fetchone()
+    return Coverage(*row)
 
 
 def llm_for(spec: ModelSpec) -> LLMClient:

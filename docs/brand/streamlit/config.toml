@@ -1,0 +1,89 @@
+# Rastro — tema sugerido para .streamlit/config.toml (Streamlit 1.67).
+# Substitui só a seção [theme] e as subseções [theme.light] / [theme.dark]; mantenha [client] e [browser].
+# Os valores vêm de tokens/tokens.json e passaram na revisão de contraste (acessibilidade.md).
+
+[theme]
+font = "'Public Sans':https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600&display=swap, sans-serif"
+headingFont = "'Source Serif 4':https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&display=swap, serif"
+codeFont = "'IBM Plex Mono':https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap, monospace"
+headingFontSizes = ["2.5rem", "1.5rem", "1.25rem"]
+headingFontWeights = [600, 600, 600]
+baseRadius = "0.5rem"
+buttonRadius = "0.5rem"
+showWidgetBorder = true
+showSidebarBorder = true
+linkUnderline = false
+
+[theme.light]
+primaryColor = "#0F4C5C"
+backgroundColor = "#F7F6F1"
+secondaryBackgroundColor = "#EDEDE8"
+textColor = "#141E24"
+linkColor = "#115C6B"
+borderColor = "#DBDDD8"
+dataframeBorderColor = "#DBDDD8"
+dataframeHeaderBackgroundColor = "#EDEDE8"
+dataframeHeaderTextColor = "#4B565C"
+codeBackgroundColor = "#EDEDE8"
+codeTextColor = "#141E24"
+redColor = "#AF3C3A"
+redTextColor = "#AF3C3A"
+redBackgroundColor = "#FEF4F3"
+orangeColor = "#905C01"
+orangeTextColor = "#905C01"
+orangeBackgroundColor = "#FEF5EB"
+yellowColor = "#905C01"
+yellowTextColor = "#905C01"
+yellowBackgroundColor = "#FEF5EB"
+greenColor = "#2A7B47"
+greenTextColor = "#2A7B47"
+greenBackgroundColor = "#E9FDED"
+blueColor = "#115C6B"
+blueTextColor = "#115C6B"
+blueBackgroundColor = "#E9FAFF"
+violetColor = "#115C6B"
+violetTextColor = "#115C6B"
+violetBackgroundColor = "#DBF0F5"
+grayColor = "#5B656B"
+grayTextColor = "#5B656B"
+grayBackgroundColor = "#EDEDE8"
+chartCategoricalColors = ["#008A9E", "#C14F18", "#6B4EC7", "#DFA72A", "#BA469F", "#9DA7A8"]
+chartSequentialColors = ["#DBF0F5", "#BFDCE3", "#97C3CE", "#6EA9B7", "#4190A1", "#187587", "#115C6B", "#0F4C5C", "#09343C", "#072329"]
+chartDivergingColors = ["#69290C", "#873611", "#A94618", "#D78768", "#F6CBBB", "#BFDCE3", "#6EA9B7", "#187587", "#115C6B", "#0F4C5C"]
+
+[theme.dark]
+primaryColor = "#97C3CE"
+backgroundColor = "#0B141A"
+secondaryBackgroundColor = "#1E282E"
+textColor = "#EDEDE8"
+linkColor = "#97C3CE"
+borderColor = "#2C373D"
+dataframeBorderColor = "#2C373D"
+dataframeHeaderBackgroundColor = "#1E282E"
+dataframeHeaderTextColor = "#C3C9C5"
+codeBackgroundColor = "#1E282E"
+codeTextColor = "#EDEDE8"
+redColor = "#DD817A"
+redTextColor = "#DD817A"
+redBackgroundColor = "#38110F"
+orangeColor = "#C3955A"
+orangeTextColor = "#C3955A"
+orangeBackgroundColor = "#2E1B00"
+yellowColor = "#C3955A"
+yellowTextColor = "#C3955A"
+yellowBackgroundColor = "#2E1B00"
+greenColor = "#74AE84"
+greenTextColor = "#74AE84"
+greenBackgroundColor = "#0B2614"
+blueColor = "#97C3CE"
+blueTextColor = "#97C3CE"
+blueBackgroundColor = "#072329"
+violetColor = "#97C3CE"
+violetTextColor = "#97C3CE"
+violetBackgroundColor = "#09343C"
+grayColor = "#9DA7A8"
+grayTextColor = "#9DA7A8"
+grayBackgroundColor = "#1E282E"
+chartCategoricalColors = ["#0091A3", "#CD5630", "#7F62D5", "#C3931B", "#D569B0", "#656F75"]
+chartSequentialColors = ["#072329", "#09343C", "#0F4C5C", "#115C6B", "#187587", "#4190A1", "#6EA9B7", "#97C3CE", "#BFDCE3", "#DBF0F5"]
+chartDivergingColors = ["#69290C", "#873611", "#A94618", "#D78768", "#F6CBBB", "#BFDCE3", "#6EA9B7", "#187587", "#115C6B", "#0F4C5C"]

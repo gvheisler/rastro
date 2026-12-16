@@ -10,6 +10,8 @@
 !src
 !sql
 !.streamlit/config.toml
+!docs/brand/tokens/tokens.css
+!docs/brand/logos
 !scripts/download_federal.py
 
 # Never, even inside the directories above.

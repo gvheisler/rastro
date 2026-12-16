@@ -1,20 +1,18 @@
 """Entry point: nothing is drawn for a visitor who has not logged in."""
 
 from functools import partial
-from pathlib import Path
 
 import streamlit as st
 
-from rastro.app import admin, chat
+from rastro.app import admin, brand, chat
 from rastro.app.access import User, require_user
-
-STYLE = Path(__file__).with_name("style.css").read_text(encoding="utf-8")
 
 
 def main() -> None:
-    st.set_page_config(page_title="Rastro", page_icon=":material/travel_explore:")
-    st.html(f"<style>{STYLE}</style>")
+    st.set_page_config(page_title="Rastro", page_icon=brand.logo("png/favicon-light-64.png"))
+    st.html(f"<style>{brand.page_style(brand.theme())}</style>")
     user = require_user()
+    st.logo(brand.logo("horizontal-{}.svg"), size="large", icon_image=brand.logo("simbolo-{}.svg"))
     st.navigation(pages(user)).run()
 
 

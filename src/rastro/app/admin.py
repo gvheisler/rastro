@@ -7,7 +7,7 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
-from rastro.app import services
+from rastro.app import brand, services
 from rastro.app.access import User, render_account
 from rastro.store.queries import Metrics, Totals
 
@@ -99,7 +99,7 @@ def render_metrics(user: User) -> None:
     totals = store.totals(days, origin)
     render_totals(totals)
     if not totals.questions:
-        st.info("Nenhuma pergunta nesse período.")
+        brand.notice("info", "Nenhuma pergunta nesse período.")
         return
 
     models = pd.DataFrame(store.by_model(days, origin))
@@ -138,7 +138,7 @@ def render_access(user: User) -> None:
     sessions = pd.DataFrame(store.recent_sessions(days))
     events = pd.DataFrame(store.recent_events(days))
     if events.empty:
-        st.info("Nenhum acesso nesse período.")
+        brand.notice("info", "Nenhum acesso nesse período.")
         return
     if not sessions.empty:
         st.subheader("Sessões", anchor=False)
@@ -163,7 +163,9 @@ def open_page(user: User, title: str) -> Metrics:
             render_account(user)
     store = services.metrics()
     if store is None:
-        st.info("Defina APP_DB_PASSWORD e rode `rastro init-app` para guardar métricas.")
+        brand.notice(
+            "info", "Defina APP_DB_PASSWORD e rode `rastro init-app` para guardar métricas."
+        )
         st.stop()
     return store
 
