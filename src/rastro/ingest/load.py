@@ -57,8 +57,10 @@ def load_raw_csv(conn: psycopg.Connection, table: str, path: Path) -> int:
     The file is streamed to COPY in its original ISO-8859-1 encoding, so values reach the
     table exactly as they appear in the source. Returns the number of data rows loaded.
     """
-    columns = _table_columns(conn, table)
-    _check_header(path.name, table, _csv_columns(path), columns)
+    columns = _csv_columns(path)
+    # COPY names the columns, so only the set has to match: a column added to an existing
+    # table sits at the end, wherever the file has it.
+    _check_header(path.name, table, sorted(columns), sorted(_table_columns(conn, table)))
 
     target = sql.Identifier("raw", table)
     copy_statement = sql.SQL(

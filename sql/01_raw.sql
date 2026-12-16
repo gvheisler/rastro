@@ -7,6 +7,7 @@ create table if not exists raw.emendas_parlamentares (
     codigo_do_autor_da_emenda text,
     nome_do_autor_da_emenda text,
     numero_da_emenda text,
+    possui_apoiador_solicitante text,
     localidade_de_aplicacao_do_recurso text,
     codigo_municipio_ibge text,
     municipio text,
@@ -31,6 +32,10 @@ create table if not exists raw.emendas_parlamentares (
     valor_restos_a_pagar_pagos text,
     linha_arquivo bigint generated always as identity
 );
+
+-- Published by the source since December 2026.
+alter table raw.emendas_parlamentares
+    add column if not exists possui_apoiador_solicitante text;
 
 create table if not exists raw.emendas_convenios (
     codigo_da_emenda text,

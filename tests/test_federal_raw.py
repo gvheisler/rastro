@@ -52,3 +52,16 @@ def test_load_rejects_changed_header(db, tmp_path):
     apply_sql(db, "01_raw.sql")
     with pytest.raises(SchemaMismatchError, match="valor_quitado"):
         load_raw(db, tmp_path)
+
+
+def test_load_accepts_a_database_created_before_the_supporter_column(db):
+    apply_sql(db, "01_raw.sql")
+    db.execute("alter table raw.emendas_parlamentares drop column possui_apoiador_solicitante")
+    apply_sql(db, "01_raw.sql")
+    load_raw(db, FIXTURES)
+    header, rows = read_csv("EmendasParlamentares.csv")
+    expected = [r[header.index("Possui Apoiador/Solicitante? ")] for r in rows]
+    loaded = db.execute(
+        "select possui_apoiador_solicitante from raw.emendas_parlamentares order by linha_arquivo"
+    ).fetchall()
+    assert [value for (value,) in loaded] == expected
