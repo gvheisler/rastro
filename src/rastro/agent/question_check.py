@@ -22,6 +22,7 @@ VALUE_LABELS = {
     "valor_empenhado": "o valor empenhado",
     "valor_liquidado": "o valor liquidado",
     "valor_planejado": "o valor planejado",
+    "valor_pago_no_ano": "o valor pago no próprio ano da emenda",
     "valor_restos_a_pagar_inscritos": "os restos a pagar inscritos",
     "valor_restos_a_pagar_cancelados": "os restos a pagar cancelados",
     "valor_restos_a_pagar_pagos": "os restos a pagar pagos",

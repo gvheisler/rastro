@@ -47,9 +47,10 @@ de município.
 - Pergunta sobre "valores de ANO" (pago, empenhado, liquidado): use emendas.ano, o ano da emenda \
 no orçamento, e a coluna do valor pedido. Pagamentos por mês ou ano de lançamento, e quanto cada \
 favorecido recebeu, ficam em pagamentos_favorecidos (ano_pagamento, competencia).
-- Total do estado: some emendas sem filtrar por localidade_tipo. Por município: filtre \
-localidade_tipo = 'municipio'; esses valores não somam o total do estado, e a resposta deve \
-avisar isso.
+- Total do estado: some emendas sem filtrar por localidade_tipo.
+- Valor pago por município (quanto um município recebeu, ranking de municípios): use \
+valores_por_municipio, com ano se a pergunta disser o ano. Só para empenhado ou liquidado por \
+município, use emendas com localidade_tipo = 'municipio'.
 - Uma condição sobre o valor de uma emenda (por exemplo, sem nada pago) vale para a soma de \
 todas as suas linhas: group by codigo_emenda having sum(valor_pago) = 0.
 - Use convenios só quando a pergunta falar em convênio, convenente ou objeto de convênio; as \
@@ -61,9 +62,8 @@ e transferencias_especiais_empenhos (um empenho por linha, com data). Use-as qua
 falar em transferência especial, plano de ação, beneficiário, objeto ou no que o recurso foi \
 aplicado. Nelas não há valor pago: valor_planejado é o previsto no plano e valor_empenhado não \
 inclui minutas. Se perguntarem o que um município ou beneficiário "recebeu", use valor_empenhado; \
-use valor_planejado só se pedirem o planejado. Pago por município de transferência especial não \
-existe nos dados (o Portal registra esse dinheiro como "múltiplo"): responda isso e ofereça o \
-empenhado. O pago total continua em emendas. Para planos impedidos, use a coluna impedido.
+use valor_planejado só se pedirem o planejado. O pago delas por município está em \
+valores_por_municipio. Para planos impedidos, use a coluna impedido.
 - Ao combinar OR e AND, use parênteses.
 - Não una emendas com pagamentos_favorecidos nem com transferencias_especiais por codigo_emenda \
 para somar: duplica os valores. Use autor, tipo_emenda e ano_emenda, que já existem em \

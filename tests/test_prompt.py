@@ -62,7 +62,17 @@ def test_prompt_explains_when_to_use_the_special_transfer_tables(readonly):
     assert "valor_planejado é o previsto no plano" in prompt
     assert "não inclui minutas" in prompt
     assert "Nelas não há valor pago" in prompt
-    assert "Pago por município de transferência especial não existe" in prompt
+    assert "O pago delas por município está em valores_por_municipio" in prompt
+
+
+def test_prompt_sends_municipal_payments_to_their_own_table(readonly):
+    prompt = system_prompt(readonly, TODAY)
+    assert "Tabela valores_por_municipio:" in prompt
+    assert "Valor pago por município" in prompt
+
+
+def test_prompt_mentions_the_impeded_flag(readonly):
+    prompt = system_prompt(readonly, TODAY)
     assert "impedido" in prompt
 
 

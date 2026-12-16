@@ -15,6 +15,7 @@ ALLOWED_TABLES = (
     "pagamentos_favorecidos",
     "transferencias_especiais",
     "transferencias_especiais_empenhos",
+    "valores_por_municipio",
 )
 ALLOWED_FUNCTIONS = frozenset({"unaccent", "similarity", "age", "make_date"})
 MAX_ROWS = 200

@@ -14,7 +14,7 @@ MODEL_ROWS = 30
 CELL_CHARS = 160
 
 LOOKUPS = {
-    "municipio": ("emendas", "municipio"),
+    "municipio": ("valores_por_municipio", "municipio"),
     "autor": ("emendas", "autor"),
     "funcao": ("emendas", "funcao"),
     "subfuncao": ("emendas", "subfuncao"),

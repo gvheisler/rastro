@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from psycopg import Connection
 
+from rastro.agent.coverage import municipal_coverage
 from rastro.agent.prompt import system_prompt
 from rastro.agent.question_check import (
     unrequested_filters,
@@ -381,7 +382,7 @@ class Agent:
             "rows": result.rows,
             "truncated": result.truncated,
             "sources": self._sources(result.tables),
-            "assumptions": _assumptions(result.sql, turn.asked),
+            "assumptions": _assumptions(self._conn, result.sql, turn.asked),
         }
         if _is_empty(result):
             return Answer(question, "no_results", NO_RESULTS_TEXT, **base)
@@ -450,9 +451,13 @@ def _unrequested_message(filters: Sequence[str], values: Sequence[str]) -> str:
     return "Query not run: " + " ".join(parts) + " Run the query again."
 
 
-def _assumptions(query: str, asked: str) -> tuple[str, ...]:
+def _assumptions(conn: Connection, query: str, asked: str) -> tuple[str, ...]:
     """What the answer tells the user about how the question was read, from the query itself."""
-    notes = (value_assumption(query, asked), year_assumption(query))
+    notes = (
+        value_assumption(query, asked),
+        year_assumption(query),
+        municipal_coverage(conn, query),
+    )
     return tuple(note for note in notes if note)
 
 
