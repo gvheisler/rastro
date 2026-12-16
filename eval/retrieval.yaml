@@ -1,0 +1,177 @@
+# Perguntas para avaliar a busca no corpus legal (src/rastro/rag/corpus/).
+#
+# ATENÇÃO: escritas por um assistente de IA a partir do texto do corpus, antes de
+# existir qualquer buscador. Precisam de revisão do autor, tanto as perguntas quanto
+# os trechos esperados.
+#
+# Formato: esperado lista "<id do documento>#<rótulo da seção>". Cada item da lista
+# responde à pergunta, ao menos em parte. Lista vazia: o corpus não responde.
+# R22 e R26 a R30 não têm resposta no corpus; as outras 24 têm.
+
+- id: R01
+  pergunta: "O que é emenda pix?"
+  esperado:
+    - "portal-emendas-pix#O que são as emendas Pix"
+    - "cf-1988#Art. 166-A"
+    - "glossario-orcamentario-cn#Transferência Especial"
+
+- id: R02
+  pergunta: "A prefeitura pode usar o dinheiro da emenda pix para pagar salário de servidor?"
+  esperado:
+    - "cf-1988#Art. 166-A"
+
+- id: R03
+  pergunta: "Quanto de uma emenda pix precisa virar obra ou equipamento?"
+  esperado:
+    - "cf-1988#Art. 166-A"
+
+- id: R04
+  pergunta: "Até quando a cidade tem para gastar o que recebeu de emenda pix?"
+  esperado:
+    - "in-tcu-93-2024#Art. 4º"
+
+- id: R05
+  pergunta: "Como o prefeito tem que prestar contas do que fez com a emenda pix?"
+  esperado:
+    - "in-tcu-93-2024#Art. 3º"
+    - "ldo-2026#Art. 84"
+
+- id: R06
+  pergunta: "Qual a diferença entre valor empenhado e valor pago?"
+  esperado:
+    - "lei-4320-1964#Art. 58"
+    - "lei-4320-1964#Art. 62"
+    - "glossario-orcamentario-cn#Empenho"
+    - "glossario-orcamentario-cn#Pagamento"
+    - "glossario-orcamentario-cn#Estágio da Despesa"
+
+- id: R07
+  pergunta: "Quando dizem que o gasto já foi liquidado, isso quer dizer o quê?"
+  esperado:
+    - "lei-4320-1964#Art. 63"
+    - "glossario-orcamentario-cn#Liquidação"
+
+- id: R08
+  pergunta: "O que são restos a pagar?"
+  esperado:
+    - "lei-4320-1964#Art. 36"
+    - "decreto-93872-1986#Art. 67"
+    - "glossario-orcamentario-cn#Restos a Pagar"
+
+- id: R09
+  pergunta: "Dinheiro prometido num ano e não usado fica guardado para sempre ou uma hora caduca?"
+  esperado:
+    - "decreto-93872-1986#Art. 68"
+
+- id: R10
+  pergunta: "Se o resto a pagar foi cancelado, quem fez o serviço ainda consegue receber?"
+  esperado:
+    - "decreto-93872-1986#Art. 69"
+    - "lei-4320-1964#Art. 37"
+
+- id: R11
+  pergunta: "O governo é obrigado a pagar todas as emendas dos parlamentares?"
+  esperado:
+    - "portal-entenda-emendas#Quais emendas são obrigatórias?"
+    - "portal-faq-emendas#Quais emendas parlamentares são obrigatórias?"
+    - "cf-1988#Art. 166"
+
+- id: R12
+  pergunta: "Quanto do dinheiro das emendas tem que ir para a saúde?"
+  esperado:
+    - "cf-1988#Art. 166"
+    - "lc-210-2024#Art. 4º"
+
+- id: R13
+  pergunta: "Existe um teto para o que deputados e senadores podem colocar em emendas individuais?"
+  esperado:
+    - "cf-1988#Art. 166"
+
+- id: R14
+  pergunta: "Se a arrecadação vier fraca, o governo pode segurar verba de emenda?"
+  esperado:
+    - "cf-1988#Art. 166"
+    - "lc-210-2024#Art. 12"
+
+- id: R15
+  pergunta: "Por que uma emenda pode ficar travada mesmo sendo obrigatória?"
+  esperado:
+    - "lc-210-2024#Art. 10"
+    - "ldo-2026#Art. 76"
+    - "cf-1988#Art. 166"
+
+- id: R16
+  pergunta: "A obra ainda não tem licença ambiental nem projeto. A verba da emenda está perdida?"
+  esperado:
+    - "lc-210-2024#Art. 10"
+    - "ldo-2025#Art. 72"
+
+- id: R17
+  pergunta: "Em 2026, quanto tempo o parlamentar tem para dizer quem vai receber a emenda dele?"
+  esperado:
+    - "ldo-2026#Art. 83"
+
+- id: R18
+  pergunta: "A cidade precisa apresentar um plano antes de a emenda pix cair na conta?"
+  esperado:
+    - "ldo-2026#Art. 84"
+    - "ldo-2026#Art. 86"
+    - "ldo-2026#Art. 76"
+
+- id: R19
+  pergunta: "Em que a bancada de Santa Catarina pode gastar as emendas dela?"
+  esperado:
+    - "lc-210-2024#Art. 2º"
+
+- id: R20
+  pergunta: "Quantas emendas os parlamentares de um estado podem apresentar juntos?"
+  esperado:
+    - "lc-210-2024#Art. 3º"
+
+- id: R21
+  pergunta: "Nas emendas de comissão, quem escolhe para onde vai o dinheiro?"
+  esperado:
+    - "lc-210-2024#Art. 5º"
+
+# R22 ficou sem resposta: as notícias do STF saíram do corpus (o site barra coleta automática).
+- id: R22
+  pergunta: "O que era o tal do orçamento secreto?"
+  esperado: []
+
+- id: R23
+  pergunta: "Onde eu vejo quanto de emenda chegou na minha cidade?"
+  esperado:
+    - "portal-faq-emendas#Como consultar as emendas parlamentares que destinaram recursos"
+
+- id: R24
+  pergunta: "Os governos são obrigados a mostrar os gastos na internet na hora em que acontecem?"
+  esperado:
+    - "lc-101-2000#Art. 48"
+    - "lc-101-2000#Art. 48-A"
+
+- id: R25
+  pergunta: "Qual o valor mínimo para o governo federal fechar um convênio para uma obra?"
+  esperado:
+    - "decreto-11531-2023#Art. 10"
+
+# Sem resposta no corpus.
+
+- id: R26
+  pergunta: "Qual deputado catarinense mandou mais dinheiro de emenda este ano?"
+  esperado: []
+
+- id: R27
+  pergunta: "O que o Tribunal de Contas de Santa Catarina exige nas emendas dos deputados estaduais?"
+  esperado: []
+
+- id: R28
+  pergunta: "Como um vereador de Florianópolis faz uma emenda ao orçamento do município?"
+  esperado: []
+
+- id: R29
+  pergunta: "Quantas emendas de Santa Catarina estão sendo investigadas pela Polícia Federal?"
+  esperado: []
+
+- id: R30
+  pergunta: "Quanto ganha um deputado federal por mês?"
+  esperado: []

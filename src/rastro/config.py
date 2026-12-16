@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     # Unset uses OLLAMA_BASE_URL, then the local default.
     rag_embedding_url: str | None = None
     rag_embedding_model: str = "bge-m3"
-    rag_mode: Literal["lexical", "dense", "hybrid"] = "hybrid"
+    rag_mode: Literal["lexical", "dense", "hybrid"] = "dense"
 
     # --- Models ----------------------------------------------------------------------------
     # Catalog of providers and models; API keys stay in the environment.

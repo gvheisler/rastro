@@ -39,7 +39,7 @@ def index() -> None:
 def search(
     query: str,
     k: Annotated[int, typer.Option(help="How many passages.")] = TOP_K,
-    mode: Annotated[str, typer.Option(help="lexical, dense or hybrid.")] = "hybrid",
+    mode: Annotated[str, typer.Option(help="lexical, dense or hybrid.")] = "dense",
 ) -> None:
     """Show the passages a question would give the model."""
     passages, used = _library().search_with_mode(query, k, _mode(mode))

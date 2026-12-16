@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 from rastro.config import OLLAMA_BASE_URL, get_settings
+from rastro.rag.citations import cited_articles
 from rastro.rag.corpus import CORPUS_DIR, Passage, load_passages
 from rastro.rag.dense import (
     BATCH,
@@ -24,7 +25,7 @@ log = logging.getLogger(__name__)
 
 Mode = Literal["lexical", "dense", "hybrid"]
 VECTORS_FILE = Path(__file__).parent / "vectors.json"
-TOP_K = 4
+TOP_K = 6
 # Reciprocal rank fusion: how much each list contributes, and from how deep.
 RRF_K = 60
 CANDIDATES = 20
@@ -36,7 +37,7 @@ class Library:
         passages: Sequence[Passage],
         embedder: Embedder | None = None,
         vectors_file: Path = VECTORS_FILE,
-        mode: Mode = "hybrid",
+        mode: Mode = "dense",
     ) -> None:
         self.passages = list(passages)
         self.mode = mode
@@ -89,7 +90,34 @@ class Library:
             order, used = by_meaning, "dense"
         else:
             order, used = fuse(by_words[:CANDIDATES], by_meaning[:CANDIDATES]), "hybrid"
-        return [self.passages[index] for index in order[:k]], used
+        return self._best_per_article(self._named_first(query, order), k), used
+
+    def _named_first(self, query: str, order: list[int]) -> list[int]:
+        """ "O que diz o art. 166-A?" must not lose that article to a similar one."""
+        named = set(cited_articles(query))
+        if not named:
+            return order
+        matches = [
+            index
+            for index, passage in enumerate(self.passages)
+            if named & set(cited_articles(passage.artigo))
+        ]
+        position = {index: place for place, index in enumerate(order)}
+        matches.sort(key=lambda index: position.get(index, len(order)))
+        return [*matches, *(index for index in order if index not in matches)]
+
+    def _best_per_article(self, order: Sequence[int], k: int) -> list[Passage]:
+        """Parts of one long article would otherwise take every place."""
+        seen: set[str] = set()
+        best: list[Passage] = []
+        for index in order:
+            passage = self.passages[index]
+            if passage.ref not in seen:
+                seen.add(passage.ref)
+                best.append(passage)
+            if len(best) == k:
+                break
+        return best
 
     def _rank_by_meaning(self, query: str) -> list[int] | None:
         if self._embedder is None or not self.indexed:

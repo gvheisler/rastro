@@ -80,6 +80,15 @@ def test_nothing_in_common_means_nothing_found(passages):
     assert Library(passages).search("futebol") == []
 
 
+def test_an_article_asked_by_number_comes_first(passages):
+    assert Library(passages).search("o art. 3 fala de empenho?")[0].artigo.startswith("Art. 3º")
+
+
+def test_one_long_article_takes_one_place(passages):
+    parts = [Passage("n", "NT 1", "t", "https://x", "Art. 1º", f"empenho {i}") for i in range(5)]
+    assert len(Library(parts + passages[1:]).search("empenho", k=3)) == 1
+
+
 def test_rank_fusion_prefers_what_both_lists_rank_well():
     assert fuse([0, 1, 2], [1, 3, 0])[:2] == [1, 0]
 
@@ -97,7 +106,7 @@ class FakeEmbedder:
         return [[float(word in text.lower()) for word in words] for text in texts]
 
 
-def test_hybrid_search_uses_the_index_and_reports_it(passages, tmp_path):
+def test_search_by_meaning_uses_the_index_and_reports_it(passages, tmp_path):
     file = tmp_path / "vectors.json"
     library = Library(passages, FakeEmbedder(), file)
     assert not library.indexed
@@ -105,7 +114,8 @@ def test_hybrid_search_uses_the_index_and_reports_it(passages, tmp_path):
     again = Library(passages, FakeEmbedder(), file)
     assert again.indexed and again.build_index() == 0
     found, used = again.search_with_mode("impedimento")
-    assert used == "hybrid" and found[0].artigo.startswith("Art. 3º")
+    assert used == "dense" and found[0].artigo.startswith("Art. 3º")
+    assert again.search_with_mode("impedimento", mode="hybrid")[1] == "hybrid"
 
 
 def test_search_falls_back_to_words_when_the_embedder_is_down(passages, tmp_path):
