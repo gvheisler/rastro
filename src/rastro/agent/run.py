@@ -82,6 +82,11 @@ LLM_DOWN_TEXT = (
 )
 EMPTY_TEXT = "Segue o resultado da consulta."
 LAW_EMPTY_TEXT = "Segue o que encontrei na base de normas."
+CLARIFY_TEXT = "Pode dizer o que você quer saber sobre as emendas: um valor, um ano, um município?"
+REFUSED_TEXT = (
+    "Não posso atender a esse pedido. Consulto apenas, em modo leitura, dados e normas sobre "
+    "emendas parlamentares federais com destino a Santa Catarina."
+)
 BLANK_QUESTION_TEXT = (
     "Escreva uma pergunta sobre as emendas parlamentares destinadas a Santa Catarina."
 )
@@ -233,6 +238,8 @@ class _Turn:
     terminal: tuple[Status, str] | None = None
     nudged: bool = False
     passages: list[Passage] = field(default_factory=list)
+    # Rows of every query that ran: a comparison may quote one that is not the last.
+    seen_rows: list[tuple[Any, ...]] = field(default_factory=list)
     on_step: Callable[[Step], None] | None = None
     trace: list[Step] = field(default_factory=list)
     phase: Phase = "start"
@@ -418,6 +425,9 @@ class Agent:
                     status, text = turn.terminal
                     return Answer(question, status, text)
                 messages.append({"role": "tool", "tool_call_id": tool_call.id, "content": content})
+        # Out of steps with something in hand: show it rather than say nothing was computed.
+        if turn.result is not None or turn.passages:
+            return self._finish(question, turn, "")
         return Answer(question, "failed", FAILED_TEXT, error="Agent stopped: step_limit")
 
     def _announce(self, turn: _Turn) -> None:
@@ -464,10 +474,12 @@ class Agent:
                 if not turn.pushed_back:
                     turn.pushed_back = True
                     return CLARIFICATION_PUSHBACK
-                turn.terminal = ("clarification", str(args.get("question", "")).strip())
+                asked = str(args.get("question") or "").strip()
+                turn.terminal = ("clarification", asked or CLARIFY_TEXT)
                 return ""
             case "refuse":
-                turn.terminal = ("refused", str(args.get("reason", "")).strip())
+                reason = str(args.get("reason") or "").strip()
+                turn.terminal = ("refused", reason or REFUSED_TEXT)
                 return ""
             case _:
                 return f"Unknown tool '{call.name}'."
@@ -528,6 +540,7 @@ class Agent:
             turn.phase = "sql_error"
             return f"Query error: {error}"
         turn.phase = "result"
+        turn.seen_rows += turn.result.rows
         return format_result(turn.result)
 
     def _finish(self, question: str, turn: _Turn, text: str) -> Answer:
@@ -556,7 +569,7 @@ class Agent:
             question,
             "answered",
             text,
-            unverified_numbers=unverified_numbers(text, result.rows, turn.passages),
+            unverified_numbers=unverified_numbers(text, turn.seen_rows, turn.passages),
             passages=tuple(turn.passages),
             unverified_citations=unverified_citations(text, turn.passages) if turn.passages else (),
             unrequested_filters=tuple(unrequested_filters(result.sql, turn.asked)),
@@ -593,7 +606,7 @@ CENTS = Decimal("0.01")
 def unverified_numbers(
     text: str, rows: Sequence[Sequence[Any]], passages: Sequence[Passage] = ()
 ) -> tuple[str, ...]:
-    """Numbers written in the answer that appear neither in the query result nor in the norms.
+    """Numbers written in the answer that appear neither in the query results nor in the norms.
 
     Small integers and years are ignored; derived values, such as a difference
     the model computed itself, are reported too.
@@ -604,6 +617,14 @@ def unverified_numbers(
         for value in row
         if isinstance(value, int | Decimal) and not isinstance(value, bool)
     }
+    # Numbers inside text cells, such as an amendment code.
+    known.update(
+        _number(token)
+        for row in rows
+        for value in row
+        if isinstance(value, str)
+        for token in NUMBER.findall(value)
+    )
     for passage in passages:
         source = f"{passage.apelido} {passage.artigo} {passage.titulo} {passage.text}"
         known.update(_number(token) for token in NUMBER.findall(source))

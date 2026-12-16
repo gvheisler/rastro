@@ -641,3 +641,27 @@ def test_a_municipality_written_another_way_is_sent_back_with_the_right_name(rea
     answer = agent.ask(f"Quanto recebeu {plain}?")
     assert name in llm.calls[1][-1]["content"]
     assert answer.status == "answered"
+
+
+def test_running_out_of_steps_still_shows_what_was_computed(readonly):
+    query = sql("select count(distinct codigo_emenda) as n from emendas")
+    agent, _ = agent_for(readonly, query, query, max_steps=2)
+    answer = agent.ask("Quantas emendas há?")
+    assert answer.status == "answered" and answer.rows
+
+
+def test_numbers_of_an_earlier_query_are_not_flagged(readonly):
+    first = scalar(readonly, "select sum(valor_pago) from mart.emendas where ano = 2023")
+    text = f"{first:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+    agent, _ = agent_for(
+        readonly,
+        sql("select sum(valor_pago) from emendas where ano = 2023"),
+        sql("select sum(valor_pago) from emendas where ano = 2024"),
+        say(f"Em 2023 foram R$ {text}."),
+    )
+    assert agent.ask("Compare 2023 e 2024").unverified_numbers == ()
+
+
+def test_a_refusal_without_a_reason_is_not_blank_or_none(readonly):
+    agent, _ = agent_for(readonly, call("refuse", reason=None))
+    assert agent.ask("Qual o PIB?").text.startswith("Não posso")

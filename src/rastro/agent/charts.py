@@ -473,7 +473,7 @@ def _filters(select: exp.Select) -> tuple[list[str], bool]:
         column = node.this.name.lower() if isinstance(node.this, exp.Column) else ""
         literal = node.args.get("expression")
         value = literal.name if isinstance(literal, exp.Literal) else None
-        if column == "localidade_tipo" or isinstance(node, exp.Not) or _is_not_null(node):
+        if column == "localidade_tipo" or _is_not_null(node):
             continue
         if column in DIMENSIONS and isinstance(node, exp.In) and not node.args.get("query"):
             continue  # The chosen names are the series or the bars.
@@ -494,7 +494,13 @@ def _filters(select: exp.Select) -> tuple[list[str], bool]:
 
 def _is_not_null(node: exp.Expression) -> bool:
     """`x IS NOT NULL`, which only drops empty rows and changes no number worth a note."""
-    return isinstance(node, exp.Is) and bool(node.args.get("negate"))
+    if isinstance(node, exp.Not):
+        return isinstance(node.this, exp.Is) and isinstance(node.this.expression, exp.Null)
+    return (
+        isinstance(node, exp.Is)
+        and bool(node.args.get("negate"))
+        and isinstance(node.expression, exp.Null)
+    )
 
 
 def _is_literal_list(node: exp.Expression) -> bool:

@@ -166,6 +166,8 @@ def find_values(conn: Connection, kind: str, text: str) -> list[tuple[str, int]]
     ).format(col=sql.Identifier(column), table=sql.Identifier(table))
     try:
         return [(value, n) for value, n in conn.execute(query, (pattern,)).fetchall()]
+    except (psycopg.Error, UnicodeError) as error:
+        raise QueryError("The name could not be searched. Send a short, plain name.") from error
     finally:
         conn.rollback()
 
