@@ -247,7 +247,7 @@ make prod-up
 docker compose run --rm admin init-app
 ```
 
-A atualização derruba as sessões abertas por alguns segundos. Evite fazer durante a apresentação. O `init-app` pode ser repetido e cria o que a versão nova tiver acrescentado ao esquema `app`.
+A atualização tira o site do ar por alguns segundos e apaga a conversa que estiver na tela; o login continua. Evite fazer durante a apresentação. O `init-app` pode ser repetido e cria o que a versão nova tiver acrescentado ao esquema `app`.
 
 ### Voltar para a versão anterior
 
@@ -286,7 +286,7 @@ docker compose run --rm admin grants
 | O que | Como |
 | --- | --- |
 | Chave de um provedor | Crie a nova no console do provedor, troque no `.env`, rode `docker compose up -d`, teste com `rastro models --ping` e só então revogue a antiga. |
-| Senha de admin ou convidado | Gere outro hash (passo 7), troque no `.env` e rode `docker compose up -d`. Isso reinicia o app e encerra as sessões. |
+| Senha de admin ou convidado | Gere outro hash (passo 7), troque no `.env` e rode `docker compose up -d`. Isso reinicia o app e encerra as sessões daquela conta. |
 | `READONLY_PASSWORD`, `APP_DB_PASSWORD` | Troque no `.env`, rode `docker compose run --rm admin grants` e depois `docker compose up -d`. |
 | `POSTGRES_PASSWORD` | Trocar só no `.env` não basta: o Postgres usa essa variável apenas ao criar o banco. Rode `docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\password"'`, digite a senha nova, coloque a mesma no `.env` e rode `docker compose up -d`. |
 

@@ -1,5 +1,6 @@
 """The app as a visitor on the public link meets it: login, notice, roles and limits."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -248,6 +249,51 @@ def test_an_idle_session_expires(site, monkeypatch):
     at.run()
     assert len(at.chat_input) == 0
     assert "expirou" in at.info[0].value
+
+
+def log_in_and_keep_cookie(site, monkeypatch) -> AppTest:
+    """Log in as the guest, answer the notice, and make reloads send the cookie the page set."""
+    at = site.guest(consent=None)
+    script = next(e.proto.body for e in at.get("html") if "document.cookie" in e.proto.body)
+    token = re.search(r"rastro_session=([\w-]+)", script).group(1)
+    button(at, "Concordo").click().run()
+    monkeypatch.setattr(access, "remembered_token", lambda: token)
+    return at
+
+
+def test_reloading_the_page_keeps_the_login_and_the_consent(site, monkeypatch):
+    log_in_and_keep_cookie(site, monkeypatch)
+    reloaded = site.open()
+    assert not reloaded.exception
+    assert len(reloaded.chat_input) == 1
+    assert reloaded.session_state.user.username == "convidado"
+    assert reloaded.session_state.user.consent is True
+
+
+def test_logging_out_is_remembered_after_a_reload(site, monkeypatch):
+    at = log_in_and_keep_cookie(site, monkeypatch)
+    button(at, "Sair").click().run()
+    assert len(at.chat_input) == 0
+    assert len(site.open().chat_input) == 0
+
+
+def test_logging_out_in_one_tab_closes_the_others(site, monkeypatch):
+    first = log_in_and_keep_cookie(site, monkeypatch)
+    second = site.open()
+    button(first, "Sair").click().run()
+    second.session_state.user.last_touch -= 2 * access.TOUCH_EVERY_S
+    second.run()
+    assert len(second.chat_input) == 0
+    assert "encerrada" in second.info[0].value
+
+
+def test_an_idle_tab_does_not_end_the_session_another_tab_is_using(site, monkeypatch):
+    first = log_in_and_keep_cookie(site, monkeypatch)
+    site.open()
+    first.session_state.user.last_active -= 3 * 60 * 60
+    first.run()
+    assert len(first.chat_input) == 0
+    assert len(site.open().chat_input) == 1
 
 
 def admin_page(name: str, role: str) -> None:

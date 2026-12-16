@@ -19,6 +19,10 @@ create table if not exists app.sessions (
     ended_at timestamptz
 );
 
+-- Lets a reloaded page find its session again. Only a keyed hash of the browser's cookie.
+alter table app.sessions add column if not exists token_hash text;
+create index if not exists sessions_token on app.sessions (token_hash);
+
 create table if not exists app.access_log (
     id bigint generated always as identity primary key,
     at timestamptz not null default now(),

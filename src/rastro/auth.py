@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import logging
 import os
+import secrets
 import threading
 from dataclasses import dataclass
 from typing import Literal
@@ -51,6 +52,16 @@ class LoginResult:
     status: LoginStatus
     account: Account | None = None
     session_id: str | None = None
+    # For the browser to keep, so a reload finds the session again. Never stored as is.
+    token: str | None = None
+
+
+@dataclass(frozen=True)
+class Resumed:
+    account: Account
+    session_id: str
+    ip: str | None
+    consent: bool | None
 
 
 def hash_password(password: str) -> str:
@@ -145,12 +156,36 @@ class Authenticator:
         if not verify_password(password, stored) or account is None:
             self._store.log_event("login_fail", username=name, ip=ip, user_agent=user_agent)
             return LoginResult("invalid")
-        session_id = self._store.start(account.username, account.role, ip, user_agent)
-        return LoginResult("ok", account, session_id)
+        token = secrets.token_urlsafe(32)
+        session_id = self._store.start(
+            account.username, account.role, ip, user_agent, _token_hash(token, stored)
+        )
+        return LoginResult("ok", account, session_id, token)
+
+    def resume(self, token: str, idle_minutes: int) -> Resumed | None:
+        """The open session this token belongs to, or None. The hash is keyed by the
+        account's password hash, so changing the password forgets every remembered login."""
+        if not token:
+            return None
+        try:
+            for account, stored in self._accounts.values():
+                digest = _token_hash(token, stored)
+                found = self._store.resume(digest, account.username, idle_minutes)
+                if found:
+                    return Resumed(account, *found)
+        except Exception as error:
+            log.warning("could not resume a session: %s", type(error).__name__)
+        return None
 
 
 def _key(username: str) -> str:
     return (clean(username, USERNAME_CHARS * 4) or "").strip().casefold()
+
+
+def _token_hash(token: str, stored: str) -> str:
+    return hmac.new(
+        stored.strip().encode(), token.encode("utf-8", "surrogatepass"), hashlib.sha256
+    ).hexdigest()
 
 
 def _scrypt(password: str, salt: bytes, n: int, r: int, p: int, length: int) -> bytes:

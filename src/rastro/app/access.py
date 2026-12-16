@@ -16,6 +16,7 @@ from rastro.llm.catalog import Role
 
 log = logging.getLogger(__name__)
 TOUCH_EVERY_S = 60
+COOKIE = "rastro_session"
 # Set aside from the daily budget for each paid question still being answered.
 RESERVED_USD = 0.05
 
@@ -60,6 +61,8 @@ def require_user() -> User:
     if user is None:
         render_login()
         st.stop()
+    if token := st.session_state.pop("new_token", None):
+        remember(token)
     if user.consent is None:
         render_consent(user)
         st.stop()
@@ -73,27 +76,80 @@ def current_user() -> User | None:
     if user is None and settings.rastro_auth_disabled and not settings.rastro_trust_proxy:
         user = User("local", "admin", consent=True)
         st.session_state.user = user
+    # Once per page load: a reload is a new Streamlit session, and only the cookie is left.
+    if user is None and not st.session_state.get("resume_tried"):
+        st.session_state.resume_tried = True
+        user = _resume()
     if user is None:
         return None
     now = time.time()
     idle_limit = settings.rastro_session_idle_min * 60
     if user.session_id and now - user.last_active > idle_limit:
-        leave(event="timeout")
+        _quietly("expire", user.session_id, settings.rastro_session_idle_min)
+        _forget()
         st.session_state.login_notice = "Sua sessão expirou. Entre de novo."
         return None
     user.last_active = now
     if user.session_id and now - user.last_touch > TOUCH_EVERY_S:
         user.last_touch = now
-        _quietly("touch", user.session_id)
+        # None means the store could not be reached, which ends nothing.
+        if _quietly("touch", user.session_id) is False:
+            _forget()
+            st.session_state.login_notice = "Sua sessão foi encerrada. Entre de novo."
+            return None
     return user
 
 
-def leave(event: str = "logout") -> None:
-    """End the session and forget everything it had, conversation included."""
+def _resume() -> User | None:
+    token, login = remembered_token(), services.authenticator()
+    if not token or login is None:
+        return None
+    found = login.resume(token, services.settings().rastro_session_idle_min)
+    if found is None:
+        return None
+    now = time.time()
+    # The address of the login, which is the one the daily quota of this session counts.
+    user = User(
+        found.account.username,
+        found.account.role,
+        found.session_id,
+        found.ip,
+        consent=found.consent,
+        last_active=now,
+        last_touch=now,
+    )
+    st.session_state.user = user
+    return user
+
+
+def remembered_token() -> str | None:
+    return st.context.cookies.get(COOKIE)
+
+
+def remember(token: str) -> None:
+    """Keep the token in a cookie that lasts while the browser is open. Streamlit cannot
+    send Set-Cookie, so the page sets it, and it cannot be HttpOnly."""
+    st.html(
+        "<script>"
+        f'document.cookie = "{COOKIE}={token}; Path=/; SameSite=Strict"'
+        ' + (location.protocol === "https:" ? "; Secure" : "");'
+        "</script>",
+        unsafe_allow_javascript=True,
+    )
+
+
+def leave() -> None:
+    """Log out: end the session and forget everything it had, conversation included."""
     user: User | None = st.session_state.get("user")
     if user and user.session_id:
-        _quietly("end", user.session_id, event)
+        _quietly("end", user.session_id)
+    _forget()
+
+
+def _forget() -> None:
     st.session_state.clear()
+    # Otherwise the cookie this page was loaded with could bring the session straight back.
+    st.session_state.resume_tried = True
 
 
 def render_login() -> None:
@@ -125,6 +181,7 @@ def render_login() -> None:
             brand.notice("error", LOGIN_ERROR.get(result.status, LOGIN_ERROR["unavailable"]))
             return
     now = time.time()
+    st.session_state.new_token = result.token
     st.session_state.user = User(
         result.account.username,
         result.account.role,
@@ -263,11 +320,13 @@ def is_free(spec: ModelSpec) -> bool:
     return spec.price_in == 0 and spec.price_out == 0
 
 
-def _quietly(method: str, *args: object) -> None:
+def _quietly(method: str, *args: object) -> object:
+    """The result of a store call, or None when it could not be made."""
     sessions = services.store()
     if sessions is None:
-        return
+        return None
     try:
-        getattr(sessions, method)(*args)
+        return getattr(sessions, method)(*args)
     except Exception:
         log.warning("session store: %s failed", method, exc_info=True)
+        return None

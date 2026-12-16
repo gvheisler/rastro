@@ -239,3 +239,26 @@ def test_a_flood_of_made_up_usernames_locks_the_address():
 
     login = Authenticator(get_settings(), Store())
     assert login.login("anyone", "secret", "10.0.0.1", None).status == "locked"
+
+
+def test_a_login_can_be_resumed_with_its_token(authenticator):
+    result = authenticator.login("admin", ADMIN, IP, None)
+    resumed = authenticator.resume(result.token, 60)
+    assert resumed.account == result.account
+    assert resumed.session_id == result.session_id
+    assert authenticator.resume(result.token + "x", 60) is None
+    assert authenticator.resume("", 60) is None
+
+
+def test_the_database_does_not_hold_the_token(authenticator, app_db):
+    token = authenticator.login("admin", ADMIN, IP, None).token
+    stored = app_db.execute("select token_hash from app.sessions").fetchone()[0]
+    assert stored and token not in stored
+
+
+def test_a_new_password_forgets_the_remembered_logins(settings, store, authenticator):
+    token = authenticator.login("admin", ADMIN, IP, None).token
+    changed = settings.model_copy(
+        update={"rastro_admin_password_hash": hash_password("outra-senha-longa")}
+    )
+    assert Authenticator(changed, store).resume(token, 60) is None

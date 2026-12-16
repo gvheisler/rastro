@@ -24,31 +24,56 @@ class SessionStore:
     def __init__(self, dsn: str) -> None:
         self._dsn = dsn
 
-    def start(self, username: str, role: str, ip: str | None, user_agent: str | None) -> str:
+    def start(
+        self,
+        username: str,
+        role: str,
+        ip: str | None,
+        user_agent: str | None,
+        token_hash: str | None = None,
+    ) -> str:
         """Open a session, log the login, and return the session id."""
         session_id = str(uuid4())
         with transaction(self._dsn) as conn:
             conn.execute(
-                "insert into app.sessions (id, username, role, ip, user_agent) "
-                "values (%s, %s, %s, %s, %s)",
+                "insert into app.sessions (id, username, role, ip, user_agent, token_hash) "
+                "values (%s, %s, %s, %s, %s, %s)",
                 (
                     session_id,
                     clean(username, USERNAME_CHARS),
                     role,
                     clean(ip, IP_CHARS),
                     clean(user_agent, USER_AGENT_CHARS),
+                    token_hash,
                 ),
             )
             _log(conn, "login_ok", username, session_id, ip, user_agent)
         return session_id
 
-    def touch(self, session_id: str) -> None:
-        """Note activity in a session that has not ended."""
+    def resume(
+        self, token_hash: str, username: str, idle_minutes: int
+    ) -> tuple[str, str | None, bool | None] | None:
+        """The id, address and consent of this username's session with this token, when it is
+        neither ended nor idle for too long. Finding it counts as activity."""
         with transaction(self._dsn) as conn:
-            conn.execute(
+            return conn.execute(
+                """
+                update app.sessions set last_seen_at = now()
+                where token_hash = %s and username = %s and ended_at is null
+                  and last_seen_at > now() - make_interval(mins => %s)
+                returning id::text, ip, consent
+                """,
+                (token_hash, clean(username, USERNAME_CHARS), idle_minutes),
+            ).fetchone()
+
+    def touch(self, session_id: str) -> bool:
+        """Note activity; False when the session has already ended."""
+        with transaction(self._dsn) as conn:
+            updated = conn.execute(
                 "update app.sessions set last_seen_at = now() where id = %s and ended_at is null",
                 (session_id,),
             )
+            return updated.rowcount == 1
 
     def set_consent(self, session_id: str, consent: bool) -> None:
         """Keep the user's reply to the consent notice, and log it."""
@@ -62,6 +87,23 @@ class SessionStore:
                 username, ip, user_agent = updated
                 event = "consent_yes" if consent else "consent_no"
                 _log(conn, event, username, session_id, ip, user_agent)
+
+    def expire(self, session_id: str, idle_minutes: int) -> None:
+        """End by "timeout" a session idle for that long. One still in use, in another tab of
+        the same browser, is left open."""
+        with transaction(self._dsn) as conn:
+            ended = conn.execute(
+                """
+                update app.sessions set ended_at = now()
+                where id = %s and ended_at is null
+                  and last_seen_at <= now() - make_interval(mins => %s)
+                returning username, ip, user_agent
+                """,
+                (session_id, idle_minutes),
+            ).fetchone()
+            if ended:
+                username, ip, user_agent = ended
+                _log(conn, "timeout", username, session_id, ip, user_agent)
 
     def end(self, session_id: str, event: str = "logout") -> None:
         """Close a session by "logout" or "timeout"; closing it again does nothing."""

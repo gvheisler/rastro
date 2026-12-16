@@ -145,3 +145,36 @@ def test_feedback_is_replaced_and_its_comment_needs_consent(app_db, store):
     assert app_db.execute(query).fetchall() == [(kept, 0, "valor errado"), (anonymous, 1, None)]
     with pytest.raises(psycopg.errors.CheckViolation):
         store.add_feedback(kept, 5)
+
+
+def test_a_remembered_session_is_found_by_its_token(app_db, store):
+    session_id = store.start("ana", "guest", IP, None, token_hash="abc")
+    store.set_consent(session_id, False)
+    assert store.resume("abc", "ana", 60) == (session_id, IP, False)
+    assert store.resume("abc", "bia", 60) is None
+    assert store.resume("other", "ana", 60) is None
+
+
+def test_an_ended_or_idle_session_is_not_resumed(app_db, store):
+    ended = store.start("ana", "guest", IP, None, token_hash="ended")
+    store.end(ended)
+    assert store.resume("ended", "ana", 60) is None
+    store.start("ana", "guest", IP, None, token_hash="idle")
+    app_db.execute("update app.sessions set last_seen_at = now() - interval '61 minutes'")
+    assert store.resume("idle", "ana", 60) is None
+
+
+def test_touching_an_ended_session_says_so(app_db, store):
+    session_id = store.start("ana", "guest", IP, None)
+    assert store.touch(session_id) is True
+    store.end(session_id)
+    assert store.touch(session_id) is False
+
+
+def test_only_an_idle_session_expires(app_db, store):
+    session_id = store.start("ana", "guest", IP, None)
+    store.expire(session_id, 60)
+    assert store.touch(session_id) is True
+    app_db.execute("update app.sessions set last_seen_at = now() - interval '61 minutes'")
+    store.expire(session_id, 60)
+    assert store.touch(session_id) is False
