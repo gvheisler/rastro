@@ -432,7 +432,8 @@ def render_panorama(answer: Answer, number: int) -> None:
                 source.fonte.split(" (")[0],
                 narrow=not panel.wide,
             )
-        notes += [note for note in chart.notes if "outros filtros" not in note]
+        # The titles already say what each fixed query selects.
+        notes += [n for n in chart.notes if "outros filtros" not in n and " maiores " not in n]
     render_notes(notes)
     with st.expander("Tabelas e SQL de cada quadro"):
         for panel in view.panels:

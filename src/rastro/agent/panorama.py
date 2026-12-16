@@ -205,7 +205,7 @@ def _city(conn: Connection, place: Place, run: Callable[[str], QueryResult]) -> 
         panels += [
             Panel("Totais das emendas", totals, "figures"),
             Panel("Valor pago por ano da emenda", run(CITY_BY_YEAR)),
-            Panel("Valor pago por função", run(CITY_BY_FUNCTION), wide=False),
+            Panel("Valor pago, 6 maiores funções", run(CITY_BY_FUNCTION), wide=False),
         ]
         notes += [municipal_coverage(conn, totals.sql), SPECIAL_FUNCTION]
 
