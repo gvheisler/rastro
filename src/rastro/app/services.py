@@ -59,7 +59,7 @@ class Coverage:
     carregado_em: datetime
 
 
-@st.cache_data(ttl=3600)
+@st.cache_resource(ttl=3600)
 def coverage() -> Coverage:
     """The years and the load date of the whole mart."""
     with connect_readonly() as conn:
