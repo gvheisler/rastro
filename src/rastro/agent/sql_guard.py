@@ -33,6 +33,22 @@ _FORBIDDEN = (
     exp.Into,
     exp.Lock,
 )
+# Functions with their own node: the name allowlist below does not see them. The first group
+# describes the server; the second builds values of any size, which the row cap cannot hold.
+_FORBIDDEN_FUNCTIONS = (
+    exp.CurrentCatalog,
+    exp.CurrentDatabase,
+    exp.CurrentSchema,
+    exp.CurrentSchemas,
+    exp.CurrentUser,
+    exp.CurrentVersion,
+    exp.SessionUser,
+    exp.ExplodingGenerateSeries,
+    exp.Format,
+    exp.Pad,
+    exp.Repeat,
+    exp.Space,
+)
 
 
 class GuardError(ValueError):
@@ -50,6 +66,13 @@ def guard_sql(query: str) -> GuardedQuery:
     """Validate a model-written query and cap its row count."""
     if not query.strip():
         raise GuardError("The query is empty.")
+    try:
+        return _guard(query)
+    except RecursionError as error:
+        raise GuardError("The query is nested too deeply. Write it more simply.") from error
+
+
+def _guard(query: str) -> GuardedQuery:
     try:
         statements = [s for s in sqlglot.parse(query, read="postgres") if s is not None]
     except SqlglotError as error:
@@ -94,6 +117,16 @@ def _check_tables(root: exp.Expression) -> tuple[str, ...]:
 
 
 def _check_functions(root: exp.Expression) -> None:
+    for node in root.find_all(*_FORBIDDEN_FUNCTIONS):
+        raise GuardError(f"Function '{node.sql_name().lower()}' is not allowed.")
+    # regclass, regrole and the like turn numbers into names from the system catalogs.
+    if any(
+        t.sql(dialect="postgres").upper().startswith("REG") for t in root.find_all(exp.DataType)
+    ):
+        raise GuardError("Casts to reg types are not allowed.")
+    for column in root.find_all(exp.Column):
+        if column.name.lower() in ("user", "current_role") and not column.this.quoted:
+            raise GuardError(f"'{column.name}' is not allowed.")
     for function in root.find_all(exp.Anonymous):
         if function.name.lower() not in ALLOWED_FUNCTIONS:
             raise GuardError(f"Function '{function.name}' is not allowed.")

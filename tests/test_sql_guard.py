@@ -147,3 +147,22 @@ def test_a_cte_cannot_lend_its_name_to_a_system_view():
     )
     with pytest.raises(GuardError, match="pg_"):
         guard_sql(query)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "select version() from emendas",
+        "select current_user from emendas",
+        "select current_role from emendas",
+        "select current_database(), current_schemas(true) from emendas",
+        "select '16385'::oid::regclass from emendas",
+        "select repeat('x', 1000000) from emendas",
+        "select lpad('x', 1000000) from emendas",
+        "select format('%100000000s', '') from emendas",
+        "select " + "(" * 3000 + "1" + ")" * 3000 + " from emendas",
+    ],
+)
+def test_server_details_and_oversized_values_are_blocked(query):
+    with pytest.raises(GuardError):
+        guard_sql(query)
