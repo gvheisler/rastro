@@ -1,14 +1,19 @@
-# Rastro
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logos/horizontal-dark.svg">
+    <img src="docs/brand/logos/horizontal-light.svg" alt="Rastro" width="240">
+  </picture>
+</h1>
 
-Pergunte em português para onde foi o dinheiro das emendas parlamentares destinadas a Santa Catarina.
+**Siga o rastro das emendas.** Pergunte em português para onde foi o dinheiro das emendas parlamentares federais destinadas a Santa Catarina.
 
 [![CI](https://github.com/gvheisler/rastro/actions/workflows/ci.yml/badge.svg)](https://github.com/gvheisler/rastro/actions/workflows/ci.yml)
 [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](pyproject.toml)
 
-![O chat do Rastro respondendo quais municípios tiveram mais valor pago em emendas em 2023](docs/assets/demo.gif)
+![O chat do Rastro responde quais municípios tiveram mais valor pago em emendas em 2024, com gráfico, tabela, fonte e SQL, e depois monta um panorama de Joinville](docs/assets/demo.gif)
 
-O Rastro carrega dados públicos de emendas parlamentares em um banco Postgres e usa um agente de IA para transformar perguntas em português em consultas SQL somente leitura. Cada resposta mostra o texto, a tabela com o resultado, a fonte e o SQL executado, para que qualquer número possa ser conferido.
+O Rastro carrega dados públicos de emendas parlamentares em um banco Postgres e usa um agente de IA para transformar perguntas em consultas SQL somente leitura. Cada resposta traz o texto, um gráfico quando o resultado permite, a tabela, a fonte e o SQL executado, para que qualquer número possa ser conferido.
 
 > [!NOTE]
 > Projeto ainda em andamento. Os resultados não foram validados: as respostas podem estar erradas e os dados, incompletos. Não use os números sem conferir nas fontes oficiais. Detalhes em [Limitações](#limitações).
@@ -16,6 +21,7 @@ O Rastro carrega dados públicos de emendas parlamentares em um banco Postgres e
 ## Índice
 
 - [Por que existe](#por-que-existe)
+- [O que dá para perguntar](#o-que-dá-para-perguntar)
 - [Início rápido](#início-rápido)
 - [Configuração](#configuração)
 - [Modelos de linguagem](#modelos-de-linguagem)
@@ -31,6 +37,29 @@ O Rastro carrega dados públicos de emendas parlamentares em um banco Postgres e
 ## Por que existe
 
 Os dados de emendas parlamentares são públicos, mas chegam em arquivos grandes, com várias tabelas ligadas por código, formatos antigos e campos sem padrão. Responder uma pergunta simples, como "quanto foi pago em emendas para Santa Catarina em 2025?", exige conhecer a estrutura dos dados e escrever consultas. O Rastro faz essa parte e deixa a consulta à vista.
+
+## O que dá para perguntar
+
+| Tipo de pergunta | Exemplo |
+| --- | --- |
+| Total ao longo do tempo | Quanto foi pago em emendas para Santa Catarina em cada ano? |
+| Ranking | Quais municípios tiveram mais valor pago em emendas em 2024? |
+| Um município | Quanto Joinville recebeu em transferências especiais em 2025? |
+| Comparação de valores | Qual a diferença entre o valor empenhado e o pago em 2023? |
+| Continuação da conversa | E em 2022? |
+| Outro formato | Mostre isso em gráfico |
+| Panorama | Me dê um panorama de Joinville |
+
+O panorama de um município ou do estado reúne os totais e os gráficos principais em uma resposta:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/panorama-dark.png">
+    <img src="docs/assets/panorama-light.png" alt="Panorama de Joinville: valor pago por ano da emenda, maiores funções e transferências especiais empenhadas por ano, com as ressalvas e as fontes" width="640">
+  </picture>
+</p>
+
+O Rastro recusa pedidos para alterar dados, informar CPF ou julgar pessoas.
 
 ## Início rápido
 
@@ -51,7 +80,10 @@ uv run rastro ask "Quanto foi pago em emendas em 2024?"
 uv run rastro ask --model claude-haiku "Quanto foi pago em emendas em 2024?"
 ```
 
-`make ingest` pode ser repetido: cada execução recarrega as tabelas sem duplicar linhas. A consulta ao Transferegov leva alguns minutos; `uv run rastro ingest --skip-transferegov` reconstrói sem ela, com o que já está no banco. `make psql` abre um console no banco.
+`make ingest` pode ser repetido: cada execução recarrega as tabelas sem duplicar linhas. A consulta ao Transferegov leva alguns minutos. `make psql` abre um console no banco.
+
+> [!IMPORTANT]
+> Em dezembro de 2026, a API do Transferegov passou a devolver vazia a lista de executores, e por isso `make ingest` baixa os arquivos do Portal, mas para com erro no Transferegov. Nesse caso, rode `uv run rastro ingest --skip-transferegov`: ele carrega o Portal e mantém o que já houver do Transferegov no banco. Em uma instalação nova, as transferências especiais ficam vazias; o restante funciona.
 
 ## Configuração
 
@@ -105,7 +137,7 @@ uv run rastro bench --questions perguntas.txt --models qwen3-local,claude-haiku 
 
 O `bench` mede tempo, tokens, custo, erros de SQL e quantas perguntas tiveram resposta. Ele não diz se a resposta está certa.
 
-`make model` cria o modelo local `rastro-sql` a partir do [`Modelfile`](Modelfile): o `qwen3:8b` com contexto de 8192 tokens, porque o prompt com o esquema não cabe no contexto padrão do Ollama. Ele roda numa GPU de 8 GB com parte na CPU. O prompt e as verificações foram ajustados para ele; nos outros modelos a qualidade ainda não foi medida.
+`make model` cria o modelo local `rastro-sql` a partir do [`Modelfile`](Modelfile): o `qwen3:8b` com contexto de 8192 tokens, porque o prompt com o esquema não cabe no contexto padrão do Ollama. Ele roda numa GPU de 8 GB com parte na CPU. O prompt e as verificações foram ajustados para ele.
 
 ## Acesso e métricas
 
@@ -129,21 +161,46 @@ Como o acesso é protegido:
 
 ## Como o agente responde
 
-1. Uma triagem simples recusa, antes do modelo, pedidos para alterar dados, pedir CPF ou acusar pessoas.
-2. O modelo recebe o esquema do `mart` e escolhe entre quatro ferramentas: `run_sql`, `find_values` (como um nome está escrito nos dados), `ask_clarification` e `refuse`.
-3. Todo SQL passa pelo `sql_guard`: uma única instrução `SELECT`, só tabelas do `mart`, sem funções de sistema (como `pg_sleep` ou `current_setting`), `AND` e `OR` com parênteses e `LIMIT` de no máximo 200 linhas. A consulta roda com um usuário Postgres somente leitura e limite de 10 s.
-4. Uma verificação sem modelo compara a consulta com a pergunta. Se a consulta filtra ano, tipo de localidade, tipo de emenda ou planos impedidos e a pergunta não cita isso, ou se combina valores diferentes (pago, empenhado, liquidado) sem a pergunta pedir, ela volta ao modelo uma vez com a explicação. O mesmo vale para valor pago por município somado em `emendas`, que quase não traz município: a consulta é mandada para `valores_por_municipio`. Se o modelo insistir, a resposta sai com um aviso sobre o filtro ou, no caso dos valores, com o quadro dizendo quais usou.
-5. Quando a pergunta deixa dúvida, o agente decide em vez de perguntar. Se o modelo pede esclarecimento, a primeira tentativa volta a ele para que escolha o padrão (valor pago, ano da emenda); só chega ao usuário a pergunta de um pedido sem nada para medir ou listar. A resposta traz o quadro "Como interpretei a pergunta", por exemplo "Você não disse qual valor queria; usei o valor pago" e "Considerei o ano da emenda no orçamento, não a data do pagamento". Essas frases são montadas pelo código a partir do SQL que rodou, e não escritas pelo modelo, para que não contradigam a consulta.
-6. Enquanto o agente trabalha, o chat lista cada etapa (entender a pergunta, consultar o banco, escrever a resposta, conferir os números) com o tempo de cada uma, e a lista fica na resposta.
-7. A resposta mostra o texto, a tabela com o resultado, a fonte e o SQL. Quando o resultado é uma série ou um ranking, o código escolhe e desenha um gráfico a partir do SQL que rodou; o modelo não participa. Valores por município dizem quanto do total pago tem município identificado. Resultado vazio vira "não encontrei" e valores do texto que não aparecem no resultado são sinalizados.
-8. "Me dê um panorama de Joinville" (ou de Santa Catarina) não passa pelo modelo: são consultas fixas, com gráficos, tabelas e o SQL de cada quadro. "Mostre isso em gráfico" reaproveita o último resultado.
-9. Tempo, tokens, custo, modelo e resultado de cada pergunta ficam no esquema `app` do banco. Em uso local, também em `logs/agent.jsonl`.
+1. **Triagem.** Pedidos para alterar dados, informar CPF ou acusar pessoas são recusados antes de chegar ao modelo.
+2. **Consulta.** O modelo recebe o esquema do `mart` e escolhe entre quatro ferramentas: `run_sql`, `find_values` (como um nome está escrito nos dados), `ask_clarification` e `refuse`.
+3. **Proteção.** Todo SQL passa pelo `sql_guard`: uma única instrução `SELECT`, só tabelas do `mart`, sem funções de sistema (como `pg_sleep`), `AND` e `OR` com parênteses e no máximo 200 linhas. A consulta roda com um usuário Postgres somente leitura e limite de 10 s.
+4. **Conferência.** Um código sem modelo compara a consulta com a pergunta e devolve ao modelo, com a explicação, as que rodariam mas responderiam errado (veja abaixo).
+5. **Resposta.** O modelo escreve o texto. Valores do texto que não aparecem no resultado são sinalizados, e resultado vazio vira "não encontrei".
+
+Enquanto isso, o chat lista cada etapa com o tempo que levou, e a lista fica na resposta.
+
+### O que a conferência devolve ao modelo
+
+- Filtro de ano, tipo de localidade, tipo de emenda ou planos impedidos que a pergunta não citou.
+- Valores diferentes (pago, empenhado, liquidado) combinados sem a pergunta pedir.
+- Nome de município com grafia diferente da que está nos dados.
+- Valor pago por município somado em `emendas`, que quase não traz município, em vez de `valores_por_municipio`.
+- Totais empilhados sem rótulo, em que não dá para saber qual é qual.
+- Contagem de linhas no lugar de contagem de emendas.
+
+Cada aviso é dado uma vez. Se o modelo insistir em um filtro que ninguém pediu, a resposta sai com um alerta.
+
+### O que é feito por código, sem o modelo
+
+- **Como interpretei a pergunta.** Na dúvida, o agente escolhe um padrão e só pergunta quando não há nada para medir ou listar. Um quadro diz o que foi considerado: "Você não disse qual valor queria; usei o valor pago". As frases saem do SQL que rodou, para não contradizer a consulta.
+- **Cobertura.** Respostas por município informam quanto do valor do estado tem município identificado.
+- **Gráficos.** O tipo e os eixos são escolhidos a partir do SQL e do resultado. "Mostre isso em gráfico" reaproveita a última resposta.
+- **Panoramas.** São consultas fixas, com o SQL de cada quadro à vista.
+
+Tempo, tokens, custo, modelo e resultado de cada pergunta ficam no esquema `app` do banco. Em uso local, também em `logs/agent.jsonl`.
 
 ## Dados
 
 - [Portal da Transparência (CGU): emendas parlamentares](https://portaldatransparencia.gov.br/download-de-dados/emendas-parlamentares)
 - [Transferegov: API de dados abertos das transferências especiais](https://api-publica.transferegov.gestao.gov.br/especiais/docs)
-- Painel do TCE/SC (Farol TCE): usado apenas para reconciliação dos valores.
+- Painel do TCE/SC (Farol TCE): reservado para a reconciliação dos valores, ainda não carregado no banco.
+
+O banco atual soma R$ 7,72 bilhões pagos com destino a Santa Catarina, em emendas de 2014 a 2026. São 2.314 emendas com código, mais os registros que a fonte publica sem ele. Os arquivos do Portal são de dezembro de 2026 e os dados do Transferegov, de novembro.
+
+Dois cuidados ao ler os números:
+
+- **Valor pago** soma o que foi pago no ano da emenda e o que foi pago depois, como restos a pagar.
+- **Valor por município** cobre 43,3% do total pago. O restante foi para o estado ou para entidades, ou a fonte não permite saber o município. A tabela usa o município informado pelo Portal ou o da prefeitura ou do órgão municipal que recebeu o dinheiro, o que não prova onde ele foi gasto.
 
 Os dados passam por três camadas: `raw` guarda os CSVs do Portal da Transparência e as respostas da API do Transferegov (só Santa Catarina) como texto, exatamente como vieram; `staging` aplica tipos, trata valores ausentes e padroniza categorias; `mart` tem só Santa Catarina, com nomes em português e pessoas físicas sem nome.
 
@@ -152,11 +209,12 @@ As colunas de cada tabela estão em [`docs/data-dictionary.md`](docs/data-dictio
 ## Limitações
 
 - O agente pode errar. A consulta e a tabela acompanham cada resposta para que o erro apareça; confira o SQL antes de usar um número.
+- Quando o modelo faz mais de uma consulta para responder, a tela mostra o SQL e a tabela só da última.
 - Ainda não há avaliação com perguntas e gabarito, então não existe uma taxa de acerto medida para publicar.
 - A reconciliação dos valores com o painel do TCE/SC ainda não foi feita.
-- Só o modelo local foi usado de verdade até agora. Os clientes da OpenAI, do OpenRouter e do Claude têm testes com respostas simuladas, mas ainda não rodaram contra as APIs reais, e a comparação entre modelos está por fazer.
+- O modelo local e os do OpenRouter já rodaram de verdade, em testes de desenvolvimento. Os clientes da OpenAI e do Claude só têm testes com respostas simuladas.
 - O custo exibido é aproximado: usa o valor informado pelo provedor ou o preço do `models.toml`.
-- O escopo é Santa Catarina: emendas federais do Portal da Transparência e transferências especiais do Transferegov.
+- O escopo é Santa Catarina: emendas federais do Portal da Transparência e transferências especiais do Transferegov. Emendas estaduais (ALESC) ficam de fora.
 
 ## Desenvolvimento
 
@@ -175,10 +233,11 @@ Estrutura do código:
 | `src/rastro/ingest/` | Carga dos CSVs federais e da API do Transferegov. |
 | `src/rastro/quality/` | Checks de qualidade sobre o `mart`. |
 | `src/rastro/llm/` | Catálogo e clientes de modelos, com medição de tempo, tokens e custo. |
-| `src/rastro/agent/` | Agente: prompt, ferramentas, `sql_guard` e verificações. |
+| `src/rastro/agent/` | Agente: prompt, ferramentas, `sql_guard`, verificações, gráficos e panoramas. |
 | `src/rastro/store/`, `src/rastro/auth.py` | Sessões, métricas, limites e login. |
 | `src/rastro/app/` | Chat e páginas do administrador, em Streamlit. |
 | `src/rastro/cli.py` | Comandos do terminal (`uv run rastro --help`). |
+| `docs/brand/` | Identidade visual: logo, cores, componentes e voz. |
 | `tests/` | Testes, com amostras dos dados em `tests/fixtures/`. |
 
 Contribuições são bem-vindas. Abra uma issue descrevendo o problema ou a ideia antes de mudanças grandes; em um pull request, inclua testes para o que mudou e rode `make lint` e `make test`. `uv run pre-commit install` ativa o ruff a cada commit.
