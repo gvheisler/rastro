@@ -28,6 +28,7 @@ O Rastro carrega dados públicos de emendas parlamentares em um banco Postgres e
 - [Acesso e métricas](#acesso-e-métricas)
 - [Colocar no ar](#colocar-no-ar)
 - [Como o agente responde](#como-o-agente-responde)
+- [Perguntas sobre as normas (RAG)](#perguntas-sobre-as-normas-rag)
 - [Dados](#dados)
 - [Limitações](#limitações)
 - [Desenvolvimento](#desenvolvimento)
@@ -49,6 +50,8 @@ Os dados de emendas parlamentares são públicos, mas chegam em arquivos grandes
 | Continuação da conversa | E em 2022? |
 | Outro formato | Mostre isso em gráfico |
 | Panorama | Me dê um panorama de Joinville |
+| Regra ou termo | O que é uma emenda pix, e quais são as regras dela? |
+| Número e regra juntos | Quanto Joinville recebeu em transferências especiais em 2025, e o que a lei exige sobre esse dinheiro? |
 
 O panorama de um município ou do estado reúne os totais e os gráficos principais em uma resposta:
 
@@ -173,8 +176,8 @@ Como o acesso é protegido:
 ## Como o agente responde
 
 1. **Triagem.** Pedidos para alterar dados, informar CPF ou acusar pessoas são recusados antes de chegar ao modelo.
-2. **Consulta.** O modelo recebe o esquema do `mart` e escolhe entre quatro ferramentas: `run_sql`, `find_values` (como um nome está escrito nos dados), `ask_clarification` e `refuse`.
-3. **Proteção.** Todo SQL passa pelo `sql_guard`: uma única instrução `SELECT`, só tabelas do `mart`, sem funções de sistema (como `pg_sleep`), `AND` e `OR` com parênteses e no máximo 200 linhas. A consulta roda com um usuário Postgres somente leitura e limite de 10 s.
+2. **Consulta.** O modelo recebe o esquema do `mart` e escolhe entre as ferramentas `run_sql`, `find_values` (como um nome está escrito nos dados), `search_law` (trechos das normas), `ask_clarification` e `refuse`.
+3. **Proteção.** Todo SQL passa pelo `sql_guard`: uma única instrução `SELECT`, só tabelas do `mart`, sem funções de sistema (como `pg_sleep` ou `version`) nem funções que fabricam valores enormes (como `repeat`), `AND` e `OR` com parênteses e no máximo 200 linhas. A consulta roda com um usuário Postgres somente leitura e limite de 10 s.
 4. **Conferência.** Um código sem modelo compara a consulta com a pergunta e devolve ao modelo, com a explicação, as que rodariam mas responderiam errado (veja abaixo).
 5. **Resposta.** O modelo escreve o texto. Valores do texto que não aparecem no resultado são sinalizados, e resultado vazio vira "não encontrei".
 
@@ -200,6 +203,26 @@ Cada aviso é dado uma vez. Se o modelo insistir em um filtro que ninguém pediu
 
 Tempo, tokens, custo, modelo e resultado de cada pergunta ficam no esquema `app` do banco. Em uso local, também em `logs/agent.jsonl`.
 
+## Perguntas sobre as normas (RAG)
+
+Perguntas sobre o que a lei diz ("o que são restos a pagar?", "quanto tem que ir para a saúde?") são respondidas com trechos de 14 documentos oficiais: Constituição, LC 210/2024, Lei 4.320/1964, LDO 2025 e 2026, instrução normativa do TCU, glossário do Congresso e páginas do Portal da Transparência. O próprio agente decide entre consultar o banco, buscar nas normas ou fazer os dois.
+
+A resposta cita o artigo, os trechos usados ficam à vista com o link da fonte, e artigos ou números que não estão nos trechos são sinalizados. A busca foi medida em 24 perguntas de desenvolvimento, nas 6 primeiras posições:
+
+| Busca | Acerto | Recall | MRR |
+| --- | --- | --- | --- |
+| Por palavras (BM25) | 67% | 49% | 0,38 |
+| Por significado (embeddings `bge-m3`), o padrão | 88% | 73% | 0,70 |
+| As duas, fundidas por posição | 83% | 62% | 0,50 |
+
+Sem o Ollama no ar, a busca cai para a por palavras. Como funciona, o que ficou de fora e os limites da medição estão em [`docs/rag.md`](docs/rag.md).
+
+```
+ollama pull bge-m3                      # embeddings, rodam na CPU
+uv run rastro rag search "o que é emenda pix?"
+uv run rastro rag eval                  # compara os três métodos
+```
+
 ## Dados
 
 - [Portal da Transparência (CGU): emendas parlamentares](https://portaldatransparencia.gov.br/download-de-dados/emendas-parlamentares)
@@ -222,6 +245,7 @@ As colunas de cada tabela estão em [`docs/data-dictionary.md`](docs/data-dictio
 - O agente pode errar. A consulta e a tabela acompanham cada resposta para que o erro apareça; confira o SQL antes de usar um número.
 - Quando o modelo faz mais de uma consulta para responder, a tela mostra o SQL e a tabela só da última.
 - Ainda não há uma avaliação formal, com perguntas e gabaritos separados do ajuste do prompt. A taxa de acerto que existe é a do [conjunto de desenvolvimento](docs/metricas/2026-12-16.md), que é otimista.
+- As respostas sobre normas não são parecer jurídico. A base é uma cópia de 16/12/2026, não inclui decisões do STF nem normas do TCE/SC, e o modelo pode ler um trecho errado.
 - A reconciliação dos valores com o painel do TCE/SC ainda não foi feita.
 - O modelo local, os do OpenRouter e os Claude já rodaram de verdade, em testes de desenvolvimento. Os clientes da OpenAI só têm testes com respostas simuladas.
 - O custo exibido é aproximado: usa o valor informado pelo provedor ou o preço do `models.toml`.
@@ -245,6 +269,8 @@ Estrutura do código:
 | `src/rastro/quality/` | Checks de qualidade sobre o `mart`. |
 | `src/rastro/llm/` | Catálogo e clientes de modelos, com medição de tempo, tokens e custo. |
 | `src/rastro/agent/` | Agente: prompt, ferramentas, `sql_guard`, verificações, gráficos e panoramas. |
+| `src/rastro/rag/` | Normas (`corpus/`), busca por palavras e por significado, checagem das citações. |
+| `eval/retrieval.yaml` | Perguntas para medir a busca nas normas. |
 | `src/rastro/store/`, `src/rastro/auth.py` | Sessões, métricas, limites e login. |
 | `src/rastro/app/` | Chat e páginas do administrador, em Streamlit. |
 | `src/rastro/cli.py` | Comandos do terminal (`uv run rastro --help`). |
