@@ -37,10 +37,12 @@ from rastro.agent.record import (
 from rastro.agent.screen import screen
 from rastro.agent.sql_guard import GuardError
 from rastro.agent.tools import (
+    LAW_TOOL_SPEC,
     TOOL_SPECS,
     QueryError,
     QueryResult,
     find_values,
+    format_passages,
     format_result,
     run_query,
 )
@@ -56,6 +58,7 @@ from rastro.llm import (
     ModelCatalog,
     ToolCall,
 )
+from rastro.rag import Library, Passage, load_library, unverified_citations
 from rastro.redact import redact
 
 log = logging.getLogger(__name__)
@@ -78,8 +81,15 @@ LLM_DOWN_TEXT = (
     "Nenhum número foi calculado. Tente de novo em alguns instantes ou escolha outro modelo."
 )
 EMPTY_TEXT = "Segue o resultado da consulta."
+LAW_EMPTY_TEXT = "Segue o que encontrei na base de normas."
 BLANK_QUESTION_TEXT = (
     "Escreva uma pergunta sobre as emendas parlamentares destinadas a Santa Catarina."
+)
+# Passages one question may collect, however many times the model searches.
+MAX_PASSAGES = 6
+LAW_NUDGE = (
+    "Você ainda não consultou nada. Para números, use run_sql; para o que a lei diz, use "
+    "search_law; se nenhum puder responder, use refuse ou ask_clarification."
 )
 NUDGE = (
     "Você ainda não consultou o banco. Use run_sql para obter os números; se os dados não "
@@ -125,8 +135,9 @@ StepKind = Literal[
     "sql_error",
     "answer",
     "verify",
+    "law",
 ]
-Phase = Literal["start", "lookup", "result", "blocked", "sql_error"]
+Phase = Literal["start", "lookup", "result", "law", "blocked", "sql_error"]
 
 
 # Queries that run but answer wrong, each sent back to the model once.
@@ -193,6 +204,9 @@ class Answer:
     # Written by fixed queries, without the model.
     by_code: bool = False
     panorama: Panorama | None = None
+    # Norms the model was given, and the articles it cited that are in none of them.
+    passages: tuple[Passage, ...] = ()
+    unverified_citations: tuple[str, ...] = ()
 
     @property
     def period(self) -> tuple[int, int] | None:
@@ -208,6 +222,7 @@ class _Turn:
     filter_blocks: int = 0
     flagged: set[str] = field(default_factory=set)
     values_flagged: bool = False
+    question: str = ""
     rewritten: set[str] = field(default_factory=set)
     asked: str = ""
     sql_errors: int = 0
@@ -217,6 +232,7 @@ class _Turn:
     output_tokens: int = 0
     terminal: tuple[Status, str] | None = None
     nudged: bool = False
+    passages: list[Passage] = field(default_factory=list)
     on_step: Callable[[Step], None] | None = None
     trace: list[Step] = field(default_factory=list)
     phase: Phase = "start"
@@ -248,6 +264,7 @@ class Agent:
         log_path: Path | None = None,
         recorder: Recorder | None = None,
         today: date | None = None,
+        library: Library | None = None,
     ) -> None:
         self._llm = llm
         self._conn = conn
@@ -255,7 +272,9 @@ class Agent:
         self._recorder: Recorder = recorder or (
             JsonlRecorder(log_path) if log_path else NullRecorder()
         )
-        self._system_prompt = system_prompt(conn, today)
+        self._library = library
+        self._system_prompt = system_prompt(conn, today, law=library is not None)
+        self._tools = [*TOOL_SPECS, LAW_TOOL_SPEC] if library else TOOL_SPECS
         self._places = panorama.places(conn)
 
     @property
@@ -373,21 +392,23 @@ class Agent:
         for previous in history:
             messages += _history_messages(previous)
         messages.append({"role": "user", "content": without_chart_request(question)})
+        turn.question = question
         turn.asked = " ".join([previous.question for previous in history] + [question])
 
         # A rewrite is our request, so it does not use up the model's steps.
         while turn.steps < self._max_steps + len(turn.rewritten):
             turn.steps += 1
             self._announce(turn)
-            completion = llm.complete(messages, TOOL_SPECS)
+            completion = llm.complete(messages, self._tools)
             turn.input_tokens += completion.input_tokens
             turn.output_tokens += completion.output_tokens
             messages.append(_assistant_message(completion))
 
             if not completion.tool_calls:
-                if turn.result is None and not turn.nudged:
+                if turn.result is None and not turn.passages and not turn.nudged:
                     turn.nudged = True
-                    messages.append({"role": "user", "content": NUDGE})
+                    nudge = LAW_NUDGE if self._library else NUDGE
+                    messages.append({"role": "user", "content": nudge})
                     continue
                 return self._finish(question, turn, completion.text)
 
@@ -407,6 +428,8 @@ class Agent:
                 kind, rows = "plan", None
             case "result" if turn.result is not None:
                 kind, rows = "answer", len(turn.result.rows)
+            case "law":
+                kind, rows = "answer", None
             case _:
                 return
         if not turn.trace or turn.trace[-1].kind != kind:
@@ -433,6 +456,10 @@ class Agent:
                 if not found:
                     return "No matching values."
                 return "\n".join(f"{value} | {count} rows" for value, count in found)
+            case "search_law" if self._library:
+                if not isinstance(args.get("query"), str):
+                    return "Missing argument 'query' (string)."
+                return self._search_law(args["query"], turn)
             case "ask_clarification":
                 if not turn.pushed_back:
                     turn.pushed_back = True
@@ -444,6 +471,20 @@ class Agent:
                 return ""
             case _:
                 return f"Unknown tool '{call.name}'."
+
+    def _search_law(self, query: str, turn: _Turn) -> str:
+        assert self._library is not None
+        turn.begin("law", query)
+        turn.phase = "law"
+        room = MAX_PASSAGES - len(turn.passages)
+        if room <= 0:
+            return "Enough passages: answer with the ones you have."
+        # The user's own words too: the model's rewrite sometimes drops the term that matters.
+        found = self._library.search(f"{turn.question}\n{query}")
+        new = [p for p in found if p not in turn.passages][:room]
+        turn.passages += new
+        turn.trace[-1].rows = len(new)
+        return format_passages(new or found)
 
     def _run_sql(self, query: str, turn: _Turn) -> str:
         turn.begin("query", query)
@@ -491,6 +532,8 @@ class Agent:
 
     def _finish(self, question: str, turn: _Turn, text: str) -> Answer:
         result = turn.result
+        if turn.passages and (result is None or _is_empty(result)):
+            return self._law_answer(question, turn, text)
         if result is None:
             why = "tool_call_as_text" if TOOL_CALL_AS_TEXT.search(text) else "no_query"
             return Answer(question, "failed", FAILED_TEXT, error=f"Agent stopped: {why}")
@@ -513,9 +556,24 @@ class Agent:
             question,
             "answered",
             text,
-            unverified_numbers=unverified_numbers(text, result.rows),
+            unverified_numbers=unverified_numbers(text, result.rows, turn.passages),
+            passages=tuple(turn.passages),
+            unverified_citations=unverified_citations(text, turn.passages) if turn.passages else (),
             unrequested_filters=tuple(unrequested_filters(result.sql, turn.asked)),
             **base,
+        )
+
+    def _law_answer(self, question: str, turn: _Turn, text: str) -> Answer:
+        """An answer written from the norms alone: the citations are what gets checked."""
+        turn.begin("verify")
+        text = text.strip() or LAW_EMPTY_TEXT
+        return Answer(
+            question,
+            "answered",
+            text,
+            passages=tuple(turn.passages),
+            unverified_numbers=unverified_numbers(text, (), turn.passages),
+            unverified_citations=unverified_citations(text, turn.passages),
         )
 
     def _sources(self, tables: Sequence[str]) -> tuple[Source, ...]:
@@ -532,8 +590,10 @@ NUMBER = re.compile(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?")
 CENTS = Decimal("0.01")
 
 
-def unverified_numbers(text: str, rows: Sequence[Sequence[Any]]) -> tuple[str, ...]:
-    """Numbers written in the answer that do not appear in the query result.
+def unverified_numbers(
+    text: str, rows: Sequence[Sequence[Any]], passages: Sequence[Passage] = ()
+) -> tuple[str, ...]:
+    """Numbers written in the answer that appear neither in the query result nor in the norms.
 
     Small integers and years are ignored; derived values, such as a difference
     the model computed itself, are reported too.
@@ -544,13 +604,21 @@ def unverified_numbers(text: str, rows: Sequence[Sequence[Any]]) -> tuple[str, .
         for value in row
         if isinstance(value, int | Decimal) and not isinstance(value, bool)
     }
+    for passage in passages:
+        source = f"{passage.apelido} {passage.artigo} {passage.titulo} {passage.text}"
+        known.update(_number(token) for token in NUMBER.findall(source))
     missing = []
     for token in NUMBER.findall(text):
-        value = Decimal(token.replace(".", "").replace(",", "."))
+        value = _number(token)
         plain = token.isdigit() and (value <= 31 or 1900 <= value <= 2100)
-        if not plain and value.quantize(CENTS) not in known:
+        if not plain and value not in known:
             missing.append(token)
     return tuple(missing)
+
+
+def _number(token: str) -> Decimal:
+    """A number written the Brazilian way, to the cent."""
+    return Decimal(token.replace(".", "").replace(",", ".")).quantize(CENTS)
 
 
 def _unrequested_message(filters: Sequence[str], values: Sequence[str]) -> str:
@@ -629,4 +697,5 @@ def build_agent(model: str | None = None) -> Agent:
         connect_readonly(),
         max_steps=settings.agent_max_steps,
         recorder=build_recorder(settings),
+        library=load_library(),
     )

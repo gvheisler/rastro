@@ -33,11 +33,13 @@ from rastro.ingest.transferegov import (
 from rastro.llm import CatalogError, LLMError, ModelCatalog, ModelSpec
 from rastro.mart import build_mart
 from rastro.quality.checks import run_checks
+from rastro.rag import cli as rag_cli
 from rastro.store.schema import apply_grants, init_app
 
 MIN_PASSWORD_CHARS = 10
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Rastro data pipeline.")
+app.add_typer(rag_cli.app, name="rag")
 
 
 @app.callback()
@@ -167,6 +169,13 @@ def _render(answer: Answer) -> str:
     if answer.sql:
         parts.append(f"SQL\n{answer.sql}")
         parts.append("Resultado\n" + format_table(answer.columns, answer.rows, 20))
+    if answer.passages:
+        parts.append(
+            "Normas consultadas\n" + "\n".join(f"- {p.label}: {p.url}" for p in answer.passages)
+        )
+    if answer.unverified_citations:
+        cited = ", ".join(answer.unverified_citations)
+        parts.append(f"Atenção: artigos citados que não estão nos trechos: {cited}")
     for source in answer.sources:
         parts.append(
             f"Fonte: {source.fonte}, {source.arquivo}, {source.ano_inicio} a {source.ano_fim}, "

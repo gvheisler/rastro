@@ -9,6 +9,7 @@ import psycopg
 from psycopg import Connection, sql
 
 from rastro.agent.sql_guard import MAX_ROWS, guard_sql
+from rastro.rag import Passage
 
 MODEL_ROWS = 30
 CELL_CHARS = 160
@@ -93,6 +94,26 @@ TOOL_SPECS: list[dict[str, Any]] = [
 ]
 
 
+LAW_TOOL_SPEC: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "search_law",
+        "description": (
+            "Procura trechos da Constituição, leis e normas sobre emendas parlamentares e "
+            "execução do orçamento. Use para perguntas sobre regras, prazos, percentuais ou o "
+            "significado de termos, nunca para valores gastos."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "A pergunta, nas palavras da lei."}
+            },
+            "required": ["query"],
+        },
+    },
+}
+
+
 class QueryError(Exception):
     """A database problem, worded so the model can fix its query."""
 
@@ -152,6 +173,14 @@ def find_values(conn: Connection, kind: str, text: str) -> list[tuple[str, int]]
 def format_result(result: QueryResult, max_rows: int = MODEL_ROWS) -> str:
     """Compact text rendering of a result for the model."""
     return format_table(result.columns, result.rows, max_rows, result.truncated)
+
+
+def format_passages(passages: Sequence[Passage]) -> str:
+    """The retrieved norms as the model reads them: each part under its citable name."""
+    if not passages:
+        return "No passage found. Say the norms in the base do not answer the question."
+    parts = [f"[{p.label}]\n{p.text}" for p in passages]
+    return "\n\n".join(parts)
 
 
 def format_table(

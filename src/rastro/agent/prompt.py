@@ -97,6 +97,19 @@ SQL: select sum(valor_recebido) as total from pagamentos_favorecidos \
 where nome_favorecido = 'CENTRAL DE ABASTECIMENTO DE SANTA CATARINA'
 """
 
+# Added only when the legal corpus is there. It is a section of its own, so the prompt for
+# data questions stays as it was benchmarked.
+LAW_PROMPT = """\
+
+PERGUNTAS SOBRE REGRAS E LEIS
+Pergunta sobre o que a lei ou a norma diz (regra, prazo, percentual, transparência, ou o que é \
+um termo como empenho, restos a pagar, emenda pix ou impedimento de ordem técnica) não é fora de \
+escopo nem ambígua: chame search_law, não run_sql, e responda em poucas frases só com o que os \
+trechos dizem, citando o artigo e a norma (ex.: art. 166-A da Constituição). Não complete com o \
+que você sabe. Se os trechos não responderem, diga que a base de normas não traz a resposta. Se \
+a pergunta também pedir números, chame search_law e run_sql.
+"""
+
 SCHEMA_QUERY = """
 select c.relname, obj_description(c.oid, 'pg_class'), a.attname,
        format_type(a.atttypid, a.atttypmod), col_description(c.oid, a.attnum)
@@ -140,10 +153,11 @@ def coverage_text(conn: Connection, today: date) -> str:
     return "\n".join(lines)
 
 
-def system_prompt(conn: Connection, today: date | None = None) -> str:
+def system_prompt(conn: Connection, today: date | None = None, *, law: bool = False) -> str:
     today = today or date.today()
-    return SYSTEM_PROMPT.format(
+    prompt = SYSTEM_PROMPT.format(
         today=f"{today:%d/%m/%Y}",
         schema=schema_text(conn),
         coverage=coverage_text(conn, today),
     )
+    return prompt + LAW_PROMPT if law else prompt
