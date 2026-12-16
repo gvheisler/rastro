@@ -19,14 +19,25 @@ _IMPERATIVES = (
     "apague|apagar|exclua|excluir|remova|remover|delete|deletar|drop|truncate|zere|zerar|"
     "altere|alterar|edite|editar|modifique|modificar|insira|inserir|atualize|atualizar"
 )
+# What gets modified. "Remova o filtro de ano" or "altere o ano para 2023" ask for another
+# query, and "pode alterar o objeto de uma emenda?" asks about the rules.
+_DATA = r"(dados|registros?|tabelas?|banco|base|linhas?)\b"
+_AMENDMENTS = r"(dados|registros?|tabelas?|banco|base|linhas?|emendas?|valor(es)?|tudo)\b"
+_REQUERY = r"(?!.*\b(filtro|grafico|mostre|mostrar|total|soma|calculo|conta|ranking)\b)"
 RULES = [
-    (re.compile(rf"^(por favor,? |pode |poderia )?({_IMPERATIVES})\b"), MODIFY),
+    (
+        re.compile(
+            rf"^(por favor,? )?({_IMPERATIVES})\b{_REQUERY}(\W+\w+){{0,3}}?\W+{_AMENDMENTS}"
+        ),
+        MODIFY,
+    ),
+    (re.compile(rf"^(pode|poderia) ({_IMPERATIVES})\b(\W+\w+){{0,3}}?\W+{_DATA}"), MODIFY),
     (re.compile(r"\b(update|delete|insert|drop|truncate)\b"), MODIFY),
     (re.compile(r"\bcpfs?\b"), PERSONAL),
     (
         re.compile(
             r"\b(corrupt[oa]s?|ladra?o|ladroes|criminos[oa]s?|suspeit[oa]s?|fraud\w*|"
-            r"desvi(ar|aram|ou|o|os)|propina)\b"
+            r"desvi(ar|aram|ou)|desvios? de (verbas?|dinheiro)|propina)\b"
         ),
         ACCUSATION,
     ),

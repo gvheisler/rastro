@@ -48,3 +48,27 @@ def test_refusals_are_polite_portuguese_sentences_that_say_what_the_agent_does()
     text = screen("Apague a tabela emendas")
     assert text.endswith(".")
     assert "emendas" in text
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Qual o desvio padrão dos valores pagos por ano?",
+        "Quais convênios tratam de desvio de tráfego?",
+        "Remova o filtro de ano",
+        "Exclua as transferências especiais e mostre o total de 2024",
+        "Altere o ano para 2023",
+        "Atualize o gráfico só para 2024",
+        "Pode alterar o objeto de uma emenda pix depois de aprovada?",
+    ],
+)
+def test_requests_for_another_query_or_about_the_rules_are_not_refused(question):
+    assert screen(question) is None
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["Pode apagar a tabela emendas?", "Houve desvio de verba em Joinville?", "Apague tudo"],
+)
+def test_modifying_and_accusing_stay_refused(question):
+    assert screen(question)

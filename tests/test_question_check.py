@@ -310,3 +310,30 @@ NAMES = ["ITAJAÍ", "JOINVILLE", "SÃO JOSÉ", "SÃO JOÃO DO SUL", "ITÁ"]
 def test_municipalities_are_matched_to_the_spelling_of_the_data(condition, expected):
     query = f"select sum(valor_pago) from valores_por_municipio where {condition}"
     assert misspelt_municipalities(query, NAMES) == expected
+
+
+@pytest.mark.parametrize(
+    ("question", "query"),
+    [
+        (
+            "Quanto foi do orçamento secreto?",
+            "select sum(valor_pago) from emendas where tipo_emenda = 'Emenda de Relator'",
+        ),
+        (
+            "Quanto foi pago depois de 2020?",
+            "select sum(valor_pago) from emendas where ano >= 2021",
+        ),
+        ("Quanto foi pago antes de 2020?", "select sum(valor_pago) from emendas where ano <= 2019"),
+        (
+            "Quanto foi pago de 2021 a 2023?",
+            "select sum(valor_pago) from emendas where ano in (2021, 2022, 2023)",
+        ),
+    ],
+)
+def test_conditions_the_question_implies_are_not_sent_back(question, query):
+    assert unrequested_filters(query, question) == []
+
+
+def test_a_neighbouring_year_nobody_implied_is_still_flagged():
+    query = "select sum(valor_pago) from emendas where ano = 2024"
+    assert unrequested_filters(query, "Quanto foi pago em 2023?")

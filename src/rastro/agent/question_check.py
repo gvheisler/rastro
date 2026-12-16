@@ -17,8 +17,11 @@ MUNICIPALITY_COLUMNS = frozenset({"municipio", "codigo_municipio_ibge"})
 FIRST_YEAR, LAST_YEAR = 1990, 2100
 RELATIVE_YEAR = re.compile(
     r"este ano|neste ano|ano atual|ano corrente|ano passado|ultimo ano|ultimos|recente|"
-    r"atualmente|hoje|atual"
+    r"atualmente|hoje|atual|retrasad|pandemia|legislatura|mandato"
 )
+# "depois de 2020" is ano >= 2021, and "de 2021 a 2024" may be written year by year.
+NEIGHBOUR_YEAR = re.compile(r"\b(depois|apos|antes|posterior|anterior)")
+YEAR_RANGE = re.compile(r"\b((19|20)\d\d)\s*(a|ate|e|-)\s*((19|20)\d\d)\b")
 VALUE_LABELS = {
     "valor_pago": "o valor pago",
     "valor_empenhado": "o valor empenhado",
@@ -33,7 +36,9 @@ VALUE_WORDS = re.compile(r"pag|empenh|liquid|planej|previst|resto")
 EMENDA_YEAR_COLUMNS = frozenset({"ano", "ano_emenda"})
 MENTIONS = {
     "localidade_tipo": re.compile(r"municip|cidade|prefeitura|estad|multipl|localidade"),
-    "tipo_emenda": re.compile(r"individua|bancada|comiss|relator|especia|pix|finalidade|tipo"),
+    "tipo_emenda": re.compile(
+        r"individua|bancada|comiss|relator|especia|pix|finalidade|tipo|secreto|rp ?[6-9]|coletiv"
+    ),
     "impedido": re.compile(r"impedi|bloquead"),
     "metodo": re.compile(r"metodo|public|recebedor"),
 }
@@ -226,11 +231,22 @@ def _is_asked(column: str, node: exp.Expression, text: str, names_a_place: bool)
         return (
             not years
             or RELATIVE_YEAR.search(text) is not None
-            or all(str(year) in text for year in years)
+            or years <= _asked_years(years, text)
         )
     if column == "localidade_tipo" and names_a_place:
         return True
     return MENTIONS[column].search(text) is not None
+
+
+def _asked_years(used: set[int], text: str) -> set[int]:
+    """The years among `used` that the question names or clearly implies."""
+    asked = {year for year in used if str(year) in text}
+    if NEIGHBOUR_YEAR.search(text):
+        asked |= {year for year in used if str(year - 1) in text or str(year + 1) in text}
+    for match in YEAR_RANGE.finditer(text):
+        first, last = int(match[1]), int(match[4])
+        asked |= {year for year in used if first <= year <= last}
+    return asked
 
 
 def _literal_years(node: exp.Expression) -> set[int]:
