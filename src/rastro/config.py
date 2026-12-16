@@ -36,6 +36,14 @@ class Settings(BaseSettings):
     app_db_password: str | None = None
     sql_statement_timeout: str = "10s"
 
+    # --- Legal search (RAG) ----------------------------------------------------------------
+    # Embedding model on an Ollama server, on the CPU. Empty searches by words only, which
+    # is also what happens when the server does not answer.
+    # Unset uses OLLAMA_BASE_URL, then the local default.
+    rag_embedding_url: str | None = None
+    rag_embedding_model: str = "bge-m3"
+    rag_mode: Literal["lexical", "dense", "hybrid"] = "hybrid"
+
     # --- Models ----------------------------------------------------------------------------
     # Catalog of providers and models; API keys stay in the environment.
     rastro_models_file: Path = ROOT / "models.toml"

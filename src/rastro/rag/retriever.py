@@ -1,0 +1,124 @@
+"""Search the corpus by words (BM25), by meaning (embeddings) or both (rank fusion)."""
+
+import logging
+from collections.abc import Sequence
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from rastro.config import OLLAMA_BASE_URL, get_settings
+from rastro.rag.corpus import CORPUS_DIR, Passage, load_passages
+from rastro.rag.dense import (
+    BATCH,
+    Embedder,
+    EmbeddingError,
+    OllamaEmbedder,
+    digest,
+    load_vectors,
+    save_vectors,
+    similarity,
+)
+from rastro.rag.lexical import BM25, expand
+
+log = logging.getLogger(__name__)
+
+Mode = Literal["lexical", "dense", "hybrid"]
+VECTORS_FILE = Path(__file__).parent / "vectors.json"
+TOP_K = 4
+# Reciprocal rank fusion: how much each list contributes, and from how deep.
+RRF_K = 60
+CANDIDATES = 20
+
+
+class Library:
+    def __init__(
+        self,
+        passages: Sequence[Passage],
+        embedder: Embedder | None = None,
+        vectors_file: Path = VECTORS_FILE,
+        mode: Mode = "hybrid",
+    ) -> None:
+        self.passages = list(passages)
+        self.mode = mode
+        self._embedder = embedder
+        self._vectors_file = vectors_file
+        self._bm25 = BM25([p.search_text for p in self.passages])
+        stored = load_vectors(vectors_file, embedder.model) if embedder else {}
+        self._vectors = [stored.get(digest(p.search_text)) for p in self.passages]
+
+    @property
+    def indexed(self) -> bool:
+        """Whether every passage has a vector, so search by meaning covers the whole corpus."""
+        return bool(self._vectors) and all(vector is not None for vector in self._vectors)
+
+    def build_index(self) -> int:
+        """Embed the passages that changed since the last run; return how many."""
+        if self._embedder is None:
+            raise EmbeddingError("No embedding model is configured")
+        missing = [i for i, vector in enumerate(self._vectors) if vector is None]
+        for start in range(0, len(missing), BATCH):
+            batch = missing[start : start + BATCH]
+            vectors = self._embedder.embed([self.passages[i].search_text for i in batch])
+            for index, vector in zip(batch, vectors, strict=True):
+                self._vectors[index] = vector
+        save_vectors(
+            self._vectors_file,
+            self._embedder.model,
+            {
+                digest(p.search_text): v
+                for p, v in zip(self.passages, self._vectors, strict=True)
+                if v is not None
+            },
+        )
+        return len(missing)
+
+    def search(self, query: str, k: int = TOP_K, mode: Mode | None = None) -> list[Passage]:
+        return self.search_with_mode(query, k, mode)[0]
+
+    def search_with_mode(
+        self, query: str, k: int = TOP_K, mode: Mode | None = None
+    ) -> tuple[list[Passage], Mode]:
+        """The best passages and the method really used: without the embedding server or the
+        index, search falls back to words only."""
+        wanted = mode or self.mode
+        by_words = [index for index, _ in self._bm25.rank(query)]
+        by_meaning = self._rank_by_meaning(query) if wanted != "lexical" else None
+        if by_meaning is None:
+            order, used = by_words, "lexical"
+        elif wanted == "dense":
+            order, used = by_meaning, "dense"
+        else:
+            order, used = fuse(by_words[:CANDIDATES], by_meaning[:CANDIDATES]), "hybrid"
+        return [self.passages[index] for index in order[:k]], used
+
+    def _rank_by_meaning(self, query: str) -> list[int] | None:
+        if self._embedder is None or not self.indexed:
+            return None
+        try:
+            [wanted] = self._embedder.embed([expand(query)])
+        except EmbeddingError as error:
+            log.warning("searching by words only: %s", error)
+            return None
+        scores = [similarity(wanted, vector) for vector in self._vectors if vector is not None]
+        return sorted(range(len(scores)), key=lambda i: (-scores[i], i))
+
+
+def fuse(*rankings: Sequence[int]) -> list[int]:
+    scores: dict[int, float] = {}
+    for ranking in rankings:
+        for position, index in enumerate(ranking, start=1):
+            scores[index] = scores.get(index, 0.0) + 1 / (RRF_K + position)
+    return sorted(scores, key=lambda index: (-scores[index], index))
+
+
+@lru_cache
+def load_library(directory: Path = CORPUS_DIR) -> Library | None:
+    """The shared library, or None when there is no corpus: the agent then works without it."""
+    passages = load_passages(directory)
+    if not passages:
+        return None
+    settings = get_settings()
+    url = settings.rag_embedding_url or settings.secret("OLLAMA_BASE_URL") or OLLAMA_BASE_URL
+    model = settings.rag_embedding_model
+    embedder = OllamaEmbedder(url, model, timeout=15) if model else None
+    return Library(passages, embedder, mode=settings.rag_mode)
