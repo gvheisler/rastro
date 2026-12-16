@@ -158,6 +158,7 @@ beneficiarios as (
         nome_municipio,
         case nome_municipio
             when 'BALNEARIO DE PICARRAS' then 'BALNEARIO PICARRAS'
+            when 'PRESIDENTE CASTELO BRANCO' then 'PRESIDENTE CASTELLO BRANCO'
             else replace(unaccent(upper(nome_municipio)), 'D''OESTE', 'DO OESTE')
         end as chave
     from (
